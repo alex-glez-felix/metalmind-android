@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -58,7 +57,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -489,14 +487,11 @@ private fun CaptureField(
         value = value,
         onValueChange = onValueChange,
         placeholder = { Text(stringResource(R.string.placeholder)) },
-        // La tecla de acción del teclado guarda; con teclado físico, Ctrl+Enter.
-        // Ctrl+K abre la búsqueda (con dos paneles, va a su campo); los
-        // atajos de formato, en Format.forShortcut.
-        keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.Sentences,
-            imeAction = ImeAction.Send,
-        ),
-        keyboardActions = KeyboardActions(onSend = { onSave() }),
+        // Enter escribe un salto de línea, también en el teclado en pantalla; se
+        // guarda con el botón o, con teclado físico, Ctrl+Enter. Ctrl+K abre
+        // la búsqueda (con dos paneles, va a su campo); los atajos de formato,
+        // en Format.forShortcut.
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         colors = TextFieldDefaults.colors(
             focusedContainerColor = Color.Transparent,
             unfocusedContainerColor = Color.Transparent,
