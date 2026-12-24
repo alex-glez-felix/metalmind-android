@@ -251,6 +251,60 @@ class NoteOwnerTest {
     }
 
     @Test
+    fun `tras un cierre, ante la duda pregunta y mientras tanto no toca la nota`() {
+        val cases = listOf(
+            // En la computadora se desmarcó una de las dos, o nunca se llegó a marcar: viene elegido lo de aquí.
+            listOf("- [ ] a\n- [ ] b\n", "- [x] a\n- [x] b\n", "- [ ] a\n- [x] b\n", "- [x] a\n- [x] b\n"),
+            // Allá se borró un renglón que ya estaba: no vuelve sin pedirlo.
+            listOf("a\nviejo\nb\n", "a\nviejo\nb\nmio\n", "a\nb\nmio\n", "a\nb\nmio\n"),
+        )
+        for ((before, after, now, want) in cases) {
+            val disk = crashed(before, after, now)
+            val editing = editing(disk)
+            editing.recover { true }
+            assertEquals(now, disk.text)
+            val conflict = assertIs<EditorResult.Conflict>(editing.save(assertNotNull(editing.draft(NOTE))), now)
+            assertEquals(now, disk.text)
+            val answers = Rewrite.Answers(NoteVersion.of(conflict.theirs), conflict.merged.conflicts.map { MergeChoice.Both })
+            assertIs<EditorResult.Saved>(editing.save(editing.draft(NOTE)!!, answers))
+            assertEquals(want, disk.text)
+            assertNull(editing.draft(NOTE))
+        }
+    }
+
+    @Test
+    fun `medio emoji se queda en el borrador, y en la nota no estorba`() {
+        val disk = Disk().apply { text = "a\n" }
+        val editing = editing(disk)
+        val half = "a\nuna idea \uD83D\n\uDE00 y 😀\n"
+        val kept = editing.keep(open(editing).typed(half))
+        assertEquals(half, kept.text)
+        assertEquals(half, drafts.load(NOTE)?.text)
+        assertIs<EditorResult.Saved>(editing.save(kept))
+        assertEquals("a\nuna idea \uFFFD\n\uFFFD y 😀\n", disk.text)
+        assertNull(editing.draft(NOTE))
+    }
+
+    @Test
+    fun `un borrador de la versión anterior se lee igual`() {
+        val file = File(dir, "borradores").also { drafts.save(NoteDraft(NOTE, "a\n".toByteArray(), "x", 0)) }.listFiles()!!.single()
+        java.io.DataOutputStream(file.outputStream()).use { out ->
+            out.writeInt(2)
+            out.writeUTF(NOTE)
+            out.writeInt(3)
+            out.writeBoolean(true)
+            out.writeLong(7)
+            for (part in listOf("a\n", "añadí 😀\n").map { it.toByteArray() }) {
+                out.writeInt(part.size)
+                out.write(part)
+            }
+        }
+        val draft = assertNotNull(drafts.load(NOTE))
+        assertEquals(listOf("a\n", "añadí 😀\n", 3, true, 7L), listOf(String(draft.base), draft.text, draft.cursor, draft.ask, draft.version))
+        assertEquals(setOf(NOTE), drafts.notes())
+    }
+
+    @Test
     fun `descartar tras un No se guardó deja la nota como estaba, aunque sí hubiera quedado`() {
         var told = 0
         for (at in 0..80) {
