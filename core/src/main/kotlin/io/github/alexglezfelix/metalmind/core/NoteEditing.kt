@@ -41,6 +41,14 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     /** Qué decía lo de quien tiene cada versión: lo que ya se sumó de alguien no se suma otra vez. */
     private val known = HashMap<String, LinkedHashMap<Long, String>>()
 
+    /** De qué parte ahora quien tiene cada versión, si lo suyo llegó a la nota y no se le pudo decir (un fallo después). */
+    private val rebased = LinkedHashMap<Long, Rebase>()
+
+    /** De una mezcla que al final no se separó, sin espacio ni para volver a dejar el borrador de antes: el que quedó, y el que vale. */
+    private val stale = HashMap<Long, NoteDraft>()
+
+    private fun rebased(draft: NoteDraft) = rebased[draft.version]?.apply(draft) ?: draft
+
     init {
         writer.own { edit -> if (edit.kind == PendingEdit.Kind.Rewrite) landed(edit) }
     }
@@ -76,7 +84,7 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
      * @throws IOException si no cupo.
      */
     @Synchronized
-    fun keep(draft: NoteDraft): NoteDraft = put(draft)
+    fun keep(draft: NoteDraft): NoteDraft = put(rebased(draft))
 
     /**
      * Olvida lo escrito; la nota queda como estaba, también si se había dicho
@@ -99,11 +107,15 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     /** Guarda [draft]; con [answers], lo que se eligió en cada choque. */
     @Synchronized
     fun save(draft: NoteDraft, answers: Rewrite.Answers? = null): EditorResult {
-        var latest = draft
+        var latest = rebased(draft)
         var kept = false
         try {
             // Lo de una vez anterior pudo quedar en la nota: entonces se parte de ahí.
-            resolve(draft.note)?.let { latest = it.apply(draft) }
+            resolve(draft.note)?.let {
+                latest = it.apply(latest)
+                rebased[draft.version] = Rebase(draft.base, latest.base)
+                while (rebased.size > KNOWN) rebased -= rebased.keys.first()
+            }
             var full: IOException? = null
             try {
                 latest = put(latest)
@@ -176,11 +188,12 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
         val newest = now ?: before?.text
         val mine = joined.draft.text
         val text = if (newest == null || origin == null || newest == origin.text) mine else replay(origin.text, newest, mine)
+        var left: NoteDraft? = null
         val result = try {
             // Primero el borrador: si algo falla después, lo escrito está en los dos sitios.
             val draft = NoteDraft(note, joined.draft.base, text, joined.draft.cursor, ask = true)
             val foreign = before != null && now != null && version != null && before.version != version
-            store(if (foreign) join(draft, before!!) else draft)
+            left = store(if (foreign) join(draft, before!!) else draft)
             writer.save(note, NoteEdit.Restore(NoteVersion.of(joined.after), joined.before))
         } catch (_: IOException) {
             SaveResult.Changed
@@ -201,6 +214,7 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
                     if (before != null) store(before) else forget(note)
                 } catch (_: IOException) {
                     // Queda el nuevo, que lo tiene todo.
+                    if (before != null) left?.let { stale[it.version] = before }
                 }
             }
         }
@@ -383,7 +397,7 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
 
     private fun pending(note: String) = writer.unresolved().firstOrNull { it.note == note && it.kind != PendingEdit.Kind.Append }
 
-    private fun load(note: String): NoteDraft? = drafts.load(note).also { if (it == null) versions -= note else versions[note] = it.version }
+    private fun load(note: String): NoteDraft? = drafts.load(note)?.let { stale[it.version] ?: it }.also { if (it == null) versions -= note else versions[note] = it.version }
 
     private fun forget(note: String) {
         drafts.remove(note)
