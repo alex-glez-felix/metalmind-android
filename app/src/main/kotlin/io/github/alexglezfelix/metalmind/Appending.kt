@@ -102,6 +102,13 @@ object Appending {
         return if (same) DocumentsContract.getDocumentId(uri) else null
     }
 
+    /** Dónde está [note] dentro de [tree], también si ya se borró. Solo sirve con ids que son rutas, como los del teléfono; si no, queda en la raíz. */
+    fun path(tree: Uri, note: String): String {
+        val id = DocumentsContract.getDocumentId(Uri.parse(note))
+        val root = DocumentsContract.getTreeDocumentId(tree)
+        return if (id.startsWith(root)) id.removePrefix(root).trimStart('/') else id.substringAfterLast('/').substringAfterLast(':')
+    }
+
     private class Drafts(context: Context) : AppendDrafts {
         private val prefs = context.getSharedPreferences("agregar", Context.MODE_PRIVATE)
 
@@ -297,7 +304,7 @@ fun InterruptedAppends(tree: Uri, allowed: Boolean, onChanged: () -> Unit, onOpe
         }
     }
     val clipboard = LocalClipboardManager.current
-    val name = DocumentsContract.getDocumentId(Uri.parse(lost.note)).substringAfterLast('/').substringAfterLast(':').removeSuffix(".md")
+    val name = Appending.path(tree, lost.note).substringAfterLast('/').removeSuffix(".md")
     AlertDialog(
         // Solo con un botón: que no se pierda por un toque afuera.
         onDismissRequest = {},

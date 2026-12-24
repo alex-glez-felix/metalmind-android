@@ -6,15 +6,19 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.alexglezfelix.metalmind.core.Capture
+import io.github.alexglezfelix.metalmind.core.CaptureResult
 import io.github.alexglezfelix.metalmind.core.EditorResult
 import io.github.alexglezfelix.metalmind.core.FileNoteDrafts
 import io.github.alexglezfelix.metalmind.core.Joined
 import io.github.alexglezfelix.metalmind.core.NoteDraft
 import io.github.alexglezfelix.metalmind.core.NoteEditing
 import io.github.alexglezfelix.metalmind.core.NoteLines
+import io.github.alexglezfelix.metalmind.core.NoteName
 import io.github.alexglezfelix.metalmind.core.Rewrite
 import java.io.File
 import java.io.IOException
+import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -59,6 +63,34 @@ object Editing {
 
     internal fun refreshUnsaved() {
         unsavedNotes.value = drafts?.notes().orEmpty()
+    }
+
+    /**
+     * Lo escrito en [note] como una nota nueva a su lado, con el mismo nombre y
+     * un número; la de antes, si está, queda como esté. Devuelve cómo se llama.
+     */
+    suspend fun saveApart(context: Context, tree: Uri, note: String, text: String): String = withContext(NonCancellable + disk) {
+        val path = Appending.path(tree, note)
+        val root = SafNoteFolder(context.contentResolver, tree)
+        val folder = path.substringBeforeLast('/', "").let { if (it.isEmpty()) root else root.subfolder(it) }
+        val name = path.substringAfterLast('/').removeSuffix(NoteName.EXTENSION)
+        when (val result = Capture.save(folder, text, LocalDateTime.now(), name)) {
+            is CaptureResult.Saved -> result.name
+            is CaptureResult.NameTaken -> throw IOException(context.getString(R.string.error_name_taken, result.stem))
+            CaptureResult.Empty -> throw IOException(context.getString(R.string.merge_empty))
+        }.also {
+            get(context).discard(note)
+            refreshUnsaved()
+        }
+    }
+
+    /** Lo escrito y sin guardar de [note]. */
+    suspend fun draft(context: Context, note: String): NoteDraft? = withContext(disk) { get(context).draft(note) }
+
+    /** Olvida lo escrito en [note]. */
+    suspend fun forget(context: Context, note: String) = withContext(NonCancellable + disk) {
+        get(context).discard(note)
+        refreshUnsaved()
     }
 
     /** Al abrir la app: completa los guardados que se cortaron. */
@@ -173,6 +205,11 @@ class EditorSession(private val editing: NoteEditing, draft: NoteDraft, unsaved:
             dirty = true
         }
         done
+    }
+
+    /** Lo de aquí, a una nota aparte. Devuelve cómo se llama. */
+    suspend fun saveApart(context: Context, tree: Uri): String = oneSave.withLock {
+        Editing.saveApart(context, tree, note, field.text).also { dirty = false }
     }
 
     /** Olvida lo escrito. */

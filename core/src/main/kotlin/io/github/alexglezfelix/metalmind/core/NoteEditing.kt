@@ -51,6 +51,9 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     @Synchronized
     fun keep(draft: NoteDraft) = drafts.save(draft)
 
+    @Synchronized
+    fun draft(note: String): NoteDraft? = drafts.load(note)
+
     /** Olvida lo escrito; la nota queda como esté. */
     @Synchronized
     fun discard(note: String) {
