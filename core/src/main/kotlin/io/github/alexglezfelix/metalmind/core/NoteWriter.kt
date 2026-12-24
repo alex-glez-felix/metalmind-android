@@ -276,7 +276,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
         if (!isPartial(now, edit.before, edit.after)) return false
         val here = started[edit.note]
         val mine = here != null && here.before.contentEquals(edit.before) && here.after.contentEquals(edit.after)
-        return mine || grows(now, edit) || !isWhole(now, edit.before, edit.after)
+        return mine || edit.kind == PendingEdit.Kind.Append && grows(now, edit) || !isWhole(now, edit.before, edit.after)
     }
 
     /** Lo de antes, y detrás el principio de lo agregado. */
