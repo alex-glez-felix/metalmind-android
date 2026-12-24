@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import io.github.alexglezfelix.metalmind.core.DrawerSection
+import io.github.alexglezfelix.metalmind.core.NoteTemplate
 import io.github.alexglezfelix.metalmind.core.StartScreen
 
 /** La carpeta del vault elegida, con su permiso persistente, qué se ve al abrir la app y cómo quedó el panel lateral. */
@@ -32,6 +33,11 @@ class VaultSettings(private val context: Context) {
         get() = DrawerSection.closed(prefs.getStringSet(KEY_CLOSED, null))
         set(closed) = prefs.edit().putStringSet(KEY_CLOSED, DrawerSection.keys(closed)).apply()
 
+    /** La carpeta de plantillas dentro del vault. La del escritorio va en `~/.config`, que no se sincroniza. */
+    var templatesFolder: String
+        get() = prefs.getString(KEY_TEMPLATES, null) ?: NoteTemplate.DEFAULT_FOLDER
+        set(folder) = prefs.edit().putString(KEY_TEMPLATES, folder).apply()
+
     fun choose(tree: Uri) {
         val resolver = context.contentResolver
         resolver.takePersistableUriPermission(tree, FLAGS)
@@ -53,6 +59,7 @@ class VaultSettings(private val context: Context) {
     private companion object {
         const val KEY_TREE = "tree"
         const val KEY_START = "al_abrir"
+        const val KEY_TEMPLATES = "plantillas"
         const val KEY_CLOSED = "secciones_plegadas"
         const val FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }

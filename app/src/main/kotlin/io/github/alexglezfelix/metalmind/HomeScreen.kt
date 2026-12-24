@@ -9,12 +9,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalNavigationDrawer
@@ -75,7 +73,7 @@ private const val VISIBLE_ROWS = 20
 fun HomeScreen(
     settings: VaultSettings,
     homeRequests: Int,
-    onCapture: () -> Unit,
+    onCapture: (template: String?) -> Unit,
     onSearch: () -> Unit,
     onStartWithCapture: () -> Unit,
 ) {
@@ -101,7 +99,8 @@ fun HomeScreen(
         VaultBrowser(
             tree = tree,
             navigation = navigation,
-            onCapture = { away.goInside(); onCapture() },
+            templatesFolder = { settings.templatesFolder },
+            onCapture = { away.goInside(); onCapture(it) },
             onSearch = { away.goInside(); onSearch() },
             settingsScreen = { back -> SettingsScreen(settings, tree, onChangeFolder = { pickFolder(tree) }, onBack = back) },
         )
@@ -112,7 +111,8 @@ fun HomeScreen(
 private fun VaultBrowser(
     tree: Uri,
     navigation: MutableState<HomeStack>,
-    onCapture: () -> Unit,
+    templatesFolder: () -> String,
+    onCapture: (template: String?) -> Unit,
     onSearch: () -> Unit,
     settingsScreen: @Composable (onBack: () -> Unit) -> Unit,
 ) {
@@ -152,6 +152,20 @@ private fun VaultBrowser(
         scope.launch { drawer.close() }
     }
 
+    var choosingTemplate by rememberSaveable { mutableStateOf(false) }
+    if (choosingTemplate) {
+        TemplateSheet(
+            index = vault.index,
+            reading = vault.reading,
+            folder = templatesFolder(),
+            onPick = {
+                choosingTemplate = false
+                onCapture(it)
+            },
+            onDismiss = { choosingTemplate = false },
+        )
+    }
+
     val missingFormat = stringResource(R.string.link_missing)
 
     @Composable
@@ -172,7 +186,8 @@ private fun VaultBrowser(
                 // Solo si se llegó desde una nota: a las demás listas se va por el panel.
                 onBack = if (listStack.places.size > 1) ::back else null,
                 onSearch = onSearch,
-                onCapture = onCapture,
+                onCapture = { onCapture(null) },
+                onTemplates = { choosingTemplate = true },
                 snackbar = snackbar,
                 modifier = modifier,
             )
@@ -286,6 +301,7 @@ private fun NoteListPane(
     onBack: (() -> Unit)?,
     onSearch: () -> Unit,
     onCapture: () -> Unit,
+    onTemplates: () -> Unit,
     snackbar: SnackbarHostState,
     modifier: Modifier,
 ) {
@@ -313,9 +329,7 @@ private fun NoteListPane(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onCapture) {
-                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_note))
-            }
+            NewNoteButton(onCapture = onCapture, onTemplates = onTemplates)
         },
         // Con una nota abierta al lado, el aviso sale en ella.
         snackbarHost = { if (opened == null) SnackbarHost(snackbar) },

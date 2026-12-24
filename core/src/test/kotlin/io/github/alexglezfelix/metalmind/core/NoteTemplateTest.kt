@@ -1,0 +1,186 @@
+package io.github.alexglezfelix.metalmind.core
+
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+
+/** Los casos de `render.rs`, `gap.rs`, `load.rs` y `capture.rs` de metalmind-template. */
+class NoteTemplateTest {
+    private val now = Instant.parse("2026-10-18T21:07:09Z").atZone(ZoneId.of("-06:00"))
+
+    private fun fill(template: String, title: String = "Reunión", written: String = "") =
+        NoteTemplate.fill(template, title, now, written)
+
+    companion object {
+        @JvmStatic
+        fun variables() = listOf(
+            Arguments.of("{{date}}", "2026-10-18"),
+            Arguments.of("{{time}}", "15:07"),
+            Arguments.of("# {{title}}", "# Reunión"),
+            Arguments.of("{{date:dddd D [de] MMMM}}", "domingo 18 de octubre"),
+            Arguments.of("{{time:HH:mm:ss}}", "15:07:09"),
+            Arguments.of("{{date:HH:mm}}", "15:07"),
+            Arguments.of("{{ title }} {{ date }}", "Reunión 2026-10-18"),
+            Arguments.of("{{date}}{{time}}", "2026-10-1815:07"),
+            Arguments.of("{{{title}}}", "{Reunión}"),
+            Arguments.of("---\ncreado: {{date}}\n---\n# {{title}}\n", "---\ncreado: 2026-10-18\n---\n# Reunión\n"),
+            Arguments.of("ñ {{title}} ü", "ñ Reunión ü"),
+            Arguments.of("texto { } }} sin nada", "texto { } }} sin nada"),
+        )
+
+        /** Lo mal escrito se queda tal cual, y se dice. */
+        @JvmStatic
+        fun misspelled() = listOf(
+            Arguments.of("a {{autor}} b", listOf("{{autor}}")),
+            Arguments.of("{{Date}}", listOf("{{Date}}")),
+            Arguments.of("{{}}", listOf("{{}}")),
+            Arguments.of("{{title:x}}", listOf("{{title:x}}")),
+            Arguments.of("{{date", listOf("{{")),
+            Arguments.of("{{date}", listOf("{{")),
+            Arguments.of("{{date\n}}", listOf("{{")),
+            Arguments.of("{{date:}} {{date:[x}}", listOf("{{date:}}", "{{date:[x}}")),
+            Arguments.of("ñandú {{x}}", listOf("{{x}}")),
+        )
+
+        /** Con `|` donde tiene que quedar el cursor. */
+        @JvmStatic
+        fun gaps() = listOf(
+            "|",
+            "# Plan\n|\nAsistentes:\n",
+            "# Plan\n\nFecha: hoy\n\n## Resumen\n|\n## Preguntas\n",
+            "# Plan\n\n## Resumen|\n## Notas\n",
+            "## Preguntas\n\n- una\n\n## Notas\n|\n",
+            "# 2026-10-18|\n",
+            "# Plan\n\n## Resumen\n|\n## Preguntas\n\n",
+            "## Resumen\n|\n## Preguntas\n",
+            "# Plan\n\n## Resumen\nya escrito\n## Notas\n|\n",
+            "---\ntags: [x]\n---\n# Plan\n\n## Notas|\n",
+            "---\ntags: [x]\n---|\n",
+            "Asistentes:\n|\nTemas:\n",
+            "---\na: 1\n---\n|\nTexto\n",
+            "Texto\nmás|\n",
+            "```\n# no\n\n```\n# Sí\n|\n",
+            "# Plan\n\n\n### Detalle\n|\n",
+            "# Reunión\n|\n",
+            "## Resumen\r\n|\r\n## Notas\r\n",
+            "## Resumen\n|  \n## Notas\n",
+            "Texto\r\n|\r\nmás\r\n",
+            "Texto\n|\t\nmás\n",
+            "Texto\r\nmás|\r\n",
+            // Lo que el escáner del escritorio no toma por encabezado.
+            "%%\n# no\n%%\n# Sí\n|\n",
+            "#tag\n|\n    # código\n",
+            "~~~\n```\n# no\n~~~\n# Sí\n|\n",
+        )
+
+        @JvmStatic
+        fun written() = listOf(
+            Arguments.of("# A\n\n## B\n", "texto\n", "# A\n\n## B\ntexto\n"),
+            Arguments.of("# A\n\nx\n\n## B\n\n## C\n", "texto", "# A\n\nx\n\n## B\ntexto\n\n## C\n"),
+            Arguments.of("# A\n# B\n", "texto", "# A\ntexto\n# B\n"),
+            Arguments.of("# A\n", "texto\n\n", "# A\ntexto\n"),
+            Arguments.of("", "texto", "texto\n"),
+        )
+    }
+
+    @ParameterizedTest
+    @MethodSource("variables")
+    fun `llena las variables`(template: String, expected: String) {
+        assertEquals(expected, fill(template).text)
+        assertEquals(emptyList(), fill(template).problems)
+    }
+
+    @Test
+    fun `lo que se pone no se vuelve a leer`() {
+        assertEquals("{{date}}", fill("{{title}}", title = "{{date}}").text)
+        assertEquals("# ", fill("# {{title}}", title = "").text)
+    }
+
+    @ParameterizedTest
+    @MethodSource("misspelled")
+    fun `lo mal escrito se deja tal cual`(template: String, problems: List<String>) {
+        assertEquals(template, fill(template).text)
+        assertEquals(problems, fill(template).problems)
+    }
+
+    @Test
+    fun `una variable sin cerrar no esconde la siguiente`() {
+        val filled = fill("{{date {{title}}", title = "t")
+        assertEquals("{{date t", filled.text)
+        assertEquals(listOf("{{"), filled.problems)
+    }
+
+    @ParameterizedTest
+    @MethodSource("gaps")
+    fun `dónde queda el cursor`(marked: String) {
+        assertEquals(marked.indexOf('|'), NoteTemplate.firstGap(marked.replaceFirst("|", "")), marked)
+    }
+
+    @ParameterizedTest
+    @MethodSource("written")
+    fun `lo ya escrito va donde se empieza a escribir`(template: String, written: String, expected: String) {
+        val filled = fill(template, written = written)
+        assertEquals(expected, filled.text)
+        // Se sigue escribiendo tras lo que ya había.
+        assertTrue(filled.text.substring(0, filled.cursor).endsWith("texto"))
+    }
+
+    @Test
+    fun `la entrevista de la documentación del escritorio`() {
+        val template = "---\ntags: [entrevista]\n---\n# {{title}}\n\n{{date:dddd D [de] MMMM [de] YYYY}}, {{time}}\n\n## Resumen\n\n## Preguntas\n"
+        val filled = fill(template, title = "Backend senior", written = "Buena comunicación.\n\n")
+        assertEquals(
+            "---\ntags: [entrevista]\n---\n# Backend senior\n\ndomingo 18 de octubre de 2026, 15:07\n\n" +
+                "## Resumen\nBuena comunicación.\n\n## Preguntas\n",
+            filled.text,
+        )
+    }
+
+    @Test
+    fun `lo escrito nunca se pierde, ni con marcas ni con variables dentro`() {
+        for (text in listOf("{{date}} y {{title}}", "---\na: 1\n---\nx", "  con sangría", "# título", "a\n\nb")) {
+            for (template in listOf("", "# {{title}}\n", "Texto\nmás", "## A\n\n## B\n")) {
+                assertTrue(text in fill(template, written = text).text, "$text en $template")
+            }
+        }
+        // En blanco no hay nada que guardar: queda la plantilla sola.
+        assertEquals(fill("# A\n\n"), fill("# A\n\n", written = " \n"))
+    }
+
+    @Test
+    fun `CRLF y BOM, como los espera el campo de texto`() {
+        assertEquals("# A\n\nb\n", fill("\uFEFF# A\r\n\r\nb\r\n").text)
+    }
+
+    @Test
+    fun `pregunta el nombre solo si lo usa`() {
+        for (yes in listOf("# {{title}}", "{{ title }}", "{{{title}}}", "{{x}} {{title}}")) assertTrue(NoteTemplate.asksTitle(yes), yes)
+        for (no in listOf("", "{{date}}", "{{title:x}}", "{{Title}}", "{{title", "title")) assertFalse(NoteTemplate.asksTitle(no), no)
+    }
+
+    private fun index(vararg paths: String) =
+        VaultIndex.EMPTY.refresh(paths.map { NoteFile("id:$it", 1, 1, it) }) { "" }
+
+    @Test
+    fun `las plantillas de la carpeta y sus subcarpetas, en orden`() {
+        val vault = index("plantillas/trabajo/semanal.md", "plantillas/entrevista.MD", "plantillas/Diario.md", "plantillas-viejas/x.md", "a/plantillas/y.md", "z.md")
+        assertEquals(listOf("Diario", "entrevista", "trabajo/semanal"), NoteTemplate.list(vault, "plantillas").map { it.name })
+        assertEquals("id:plantillas/Diario.md", NoteTemplate.list(vault, "plantillas").first().id)
+        assertEquals(listOf("semanal"), NoteTemplate.list(vault, "plantillas/trabajo").map { it.name })
+        assertEquals(emptyList(), NoteTemplate.list(vault, "otra"))
+    }
+
+    @Test
+    fun `qué vale como carpeta de plantillas`() {
+        assertEquals("plantillas", NoteTemplate.folder(" plantillas/ "))
+        assertEquals("meta/plantillas", NoteTemplate.folder("meta/plantillas"))
+        for (bad in listOf("", " ", "/", "//", "/x", "../x", "a//b", ".oculta", "a/.b", "a/./b")) assertNull(NoteTemplate.folder(bad), bad)
+    }
+}
