@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -162,15 +163,17 @@ fun NoteScreen(
         list.showEnd(pieces.size)
     }
     editor.session?.let { session ->
-        EditorScreen(
-            session = session,
-            title = note?.title.orEmpty(),
-            index = vault.index ?: VaultIndex.EMPTY,
-            snackbar = snackbar,
-            onSaved = vault::refresh,
-            onClose = editor::close,
-            modifier = modifier,
-        )
+        key(session) {
+            EditorScreen(
+                session = session,
+                title = note?.title.orEmpty(),
+                index = vault.index ?: VaultIndex.EMPTY,
+                snackbar = snackbar,
+                onSaved = vault::refresh,
+                onClose = editor::close,
+                modifier = modifier,
+            )
+        }
         return
     }
     val headingMissing = stringResource(R.string.heading_missing)
