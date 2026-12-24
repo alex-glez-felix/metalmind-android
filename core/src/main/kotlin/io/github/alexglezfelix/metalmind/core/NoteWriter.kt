@@ -129,6 +129,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
      */
     @Synchronized
     fun save(note: String, edit: NoteEdit, onSaved: (PendingEdit) -> Unit = {}): SaveResult {
+        unmoved[note]?.let { move(it, note) }
         pending(note)?.let { if (recover(it) != Recovery.Saved) return SaveResult.Unresolved(it) }
         // Agregar vale en cualquier versión: si cambió justo ahora, se intenta sobre la nueva.
         repeat(ATTEMPTS) {
@@ -143,6 +144,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
             val pending = PendingEdit(note, edit.text, before, after, edit.kind)
             journal.put(pending)
             done -= note
+            started[note] = pending
             try {
                 when (overwrite(note, before, after)) {
                     Overwrite.Written -> {
@@ -179,6 +181,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
 
     /** La nota ya tiene [edit]: que falle quitar la anotación no la hace menos guardada. */
     private fun finish(edit: PendingEdit) {
+        started -= edit.note
         done[edit.note] = edit
         isDone(edit)
     }
@@ -196,9 +199,24 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
         return true
     }
 
-    /** Lo anotado de [from] pasa a ser de [to]: es la misma nota, en otra carpeta elegida. */
+    /** De qué dirección falta traer lo anotado: hasta entonces la nota puede estar a medias sin que se sepa. */
+    private val unmoved = HashMap<String, String>()
+
+    /**
+     * Lo anotado de [from] pasa a ser de [to]: es la misma nota, en otra carpeta
+     * elegida.
+     *
+     * @throws IOException si no se pudo; [save] no escribe en [to] sin lograrlo.
+     */
     @Synchronized
     fun move(from: String, to: String) {
+        unmoved -= from
+        unmoved[to] = from
+        bring(from, to)
+        unmoved -= to
+    }
+
+    private fun bring(from: String, to: String) {
         val edit = journal.get(from) ?: return
         // Si allá quedó algo a medias, eso va primero.
         if (journal.get(to) != null) return
@@ -220,7 +238,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
     @Synchronized
     fun recover(edit: PendingEdit, onSaved: (() -> Unit)? = null): Recovery {
         val now = files.read(edit.note)
-        if (now != null && isPartial(now, edit.before, edit.after)) {
+        if (now != null && isTorn(edit, now)) {
             try {
                 overwrite(edit.note, now, edit.after)
             } catch (e: IOException) {
@@ -241,7 +259,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
                 Recovery.Saved
             }
             result.contentEquals(edit.before) -> Recovery.NotApplied
-            isPartial(result, edit.before, edit.after) -> throw IOException("la nota quedó a medias")
+            isTorn(edit, result) -> throw IOException("la nota quedó a medias")
             else -> Recovery.Changed
         }
     }
@@ -266,17 +284,36 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
     fun discard(edit: PendingEdit): Boolean {
         val now = files.read(edit.note)
         if (now != null && !now.contentEquals(edit.before)) {
-            if (!now.contentEquals(edit.after) && !isPartial(now, edit.before, edit.after)) return false
+            if (!now.contentEquals(edit.after) && !isTorn(edit, now)) return false
             overwrite(edit.note, now, edit.before)
             val left = files.read(edit.note)
             if (left != null && !left.contentEquals(edit.before)) {
-                if (left.contentEquals(edit.after) || isPartial(left, edit.before, edit.after)) throw IOException("la nota quedó a medias")
+                if (left.contentEquals(edit.after) || isTorn(edit, left)) throw IOException("la nota quedó a medias")
                 return false
             }
         }
         journal.remove(edit.note)
         return true
     }
+
+    /** Las que empezó este proceso: si quedaron a medias, fue aquí. */
+    private val started = HashMap<String, PendingEdit>()
+
+    /**
+     * Si [now] es lo que dejó [edit] a la mitad. Tras un cierre, una nota con
+     * renglones enteros de antes y de después, y sin que falte ninguno, también
+     * puede ser de otro equipo, que deshizo una parte: esa no se toca.
+     */
+    private fun isTorn(edit: PendingEdit, now: ByteArray): Boolean {
+        if (!isPartial(now, edit.before, edit.after)) return false
+        val here = started[edit.note]
+        val mine = here != null && here.before.contentEquals(edit.before) && here.after.contentEquals(edit.after)
+        return mine || edit.kind == PendingEdit.Kind.Append && grows(now, edit) || !isWhole(now, edit.before, edit.after)
+    }
+
+    /** Lo de antes, y detrás el principio de lo agregado. */
+    private fun grows(now: ByteArray, edit: PendingEdit) =
+        firstDifference(now, edit.before) == edit.before.size && firstDifference(now, edit.after) == now.size
 
     /** Quita la anotación sin mirar la nota: lo que guardaba ya no hace falta, o está en otro lado. */
     @Synchronized
@@ -285,7 +322,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
     /** Devuelve a como estaba una nota a medias. Las demás no las toca. */
     private fun putBefore(edit: PendingEdit) {
         val now = files.read(edit.note) ?: return
-        if (isPartial(now, edit.before, edit.after)) overwrite(edit.note, now, edit.before)
+        if (isTorn(edit, now)) overwrite(edit.note, now, edit.before)
     }
 
     private enum class Overwrite { Written, Changed, Gone }
@@ -354,6 +391,18 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
             if (now.contentEquals(before) || now.contentEquals(after)) return false
             if (now.size < minOf(before.size, after.size) || now.size > maxOf(before.size, after.size)) return false
             return now.indices.all { i -> i < before.size && now[i] == before[i] || i < after.size && now[i] == after[i] }
+        }
+
+        /** Si cada renglón de [now] es uno de [before] o de [after], ni uno de más, y están los que tienen las dos. */
+        internal fun isWhole(now: ByteArray, before: ByteArray, after: ByteArray): Boolean {
+            // Cortada entre el `\r` y el `\n`.
+            if (now.lastOrNull() == '\r'.code.toByte()) return false
+            fun count(note: ByteArray) = String(note).split('\n').groupingBy { it }.eachCount()
+            val old = count(before)
+            val new = count(after)
+            val here = count(now)
+            return here.all { (line, n) -> n <= maxOf(old[line] ?: 0, new[line] ?: 0) } &&
+                old.all { (line, n) -> minOf(n, new[line] ?: 0) <= (here[line] ?: 0) }
         }
 
         private fun firstDifference(a: ByteArray, b: ByteArray): Int {
