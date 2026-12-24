@@ -281,16 +281,28 @@ class Revision2Test {
         fun save(answers: Rewrite.Answers? = null): EditorResult? {
             if (!dirty) return null
             var left: NoteDraft? = null
+            // Como EditorSession.save en 8f02e13: solo vale el borrador que dejó este guardado.
             val result = try {
-                if (unchanged()) { app.editing.discard(note, from.version); null } else app.editing.save(draft(), answers).also { if (it !is EditorResult.Saved) left = app.editing.draft(note) }
+                if (unchanged()) {
+                    app.editing.discard(note, from.version)
+                    null
+                } else {
+                    app.editing.save(draft(), answers).also {
+                        val kept = when (it) {
+                            is EditorResult.NotSaved -> it.kept
+                            is EditorResult.Conflict -> it.kept
+                            is EditorResult.Saved -> false
+                            EditorResult.Gone, is EditorResult.NotEditable -> true
+                        }
+                        if (kept) left = app.editing.draft(note)
+                    }
+                }
             } catch (e: IOException) {
-                left = app.editing.draft(note)
-                EditorResult.NotSaved(e.message, left != null)
+                EditorResult.NotSaved(e.message, false)
             }
-            // Lo que pasa si lo que quedó es un borrador de antes está en Revision2SessionTest: aquí no se repite.
-            left?.takeIf { it.version != from.version || it.text == text }?.let(::read)
+            left?.let(::read)
             if (result is EditorResult.Saved) {
-                from(NoteDraft(note, result.note, "", 0))
+                from(NoteDraft(note, result.note, "", 0, version = NoteDraft.newVersion()))
                 text = fromText
                 safe = fromText
             }
@@ -522,6 +534,42 @@ class Revision2Test {
 
     @Test
     fun `azar 1 cierres, otro equipo, mezclas, Separar, agregar y cambio de carpeta`() = stories(10_000_000, 1_500_000, toggles = false, faults = false)
+
+    @Test
+    fun `azar 2 lo mismo con fallos de disco`() = stories(50_000_000, 3_000_000, toggles = false, faults = true)
+
+    @Test
+    fun `azar 3 lo mismo con casillas`() = stories(60_000_000, 3_000_000, toggles = true, faults = true)
+
+    @Test
+    fun `N1 una nota que otro equipo cambió no se toma por una a medias`() {
+        // Dos casillas marcadas en el editor; la app muere tras escribir, y en la computadora se desmarca la primera.
+        val before = "- [ ] a\n- [ ] b\n"
+        val after = "- [x] a\n- [x] b\n"
+        val phone = phone(before)
+        phone.draftFiles[NOTE] = draft(before, after)
+        phone.edits[NOTE] = PendingEdit(NOTE, after, before.toByteArray(), after.toByteArray(), PendingEdit.Kind.Rewrite)
+        phone.disk.text = "- [ ] a\n- [x] b\n"
+        phone.App().editing.recover { true }
+        assertEquals("- [ ] a\n- [x] b\n", phone.disk.text)
+    }
+
+    @Test
+    fun `N2 tras un cierre, un renglón viejo que quitó otro equipo no vuelve`() {
+        val before = "a\nviejo\nb\n"
+        val after = "a\nviejo\nb\nmio\n"
+        val phone = phone(before)
+        phone.draftFiles[NOTE] = draft(before, after)
+        phone.edits[NOTE] = PendingEdit(NOTE, after, before.toByteArray(), after.toByteArray(), PendingEdit.Kind.Rewrite)
+        phone.disk.text = "a\nb\nmio\n"
+        val app = phone.App()
+        app.editing.recover { true }
+        val open = open(app)
+        val result = if (open.unsaved) app.editing.save(open.draft) else null
+        val asked = (result as? EditorResult.Conflict)?.merged?.conflicts
+        if (result is EditorResult.Conflict) app.editing.save(app.editing.draft(NOTE)!!, Rewrite.Answers(NoteVersion.of(result.theirs), result.merged.conflicts.map { MergeChoice.Both }))
+        assertEquals("a\nb\nmio\n", phone.disk.text, "preguntó: $asked")
+    }
 
     @Test
     fun `azar 4 casillas, sin fallos de disco`() = stories(40_000_000, 1_500_000, toggles = true, faults = false)

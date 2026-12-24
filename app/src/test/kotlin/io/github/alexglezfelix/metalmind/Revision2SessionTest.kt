@@ -123,6 +123,36 @@ class Revision2SessionTest {
     }
 
     @Test
+    fun `N3 sin espacio y con un choque, lo último sigue en la pantalla y no se cierra`() = onMain {
+        val vault = Vault("a\nb\nc\n")
+        val session = open(editing(vault))
+        session.type("a\nprimero\nc\n")
+        session.keep()
+        settle()
+        full = true
+        session.type("a\nprimero y segundo\nc\n")
+        vault.text = "a\nB\nc\n"
+        assertIs<EditorResult.Conflict>(session.save())
+        assertEquals("a\nprimero y segundo\nc\n", session.field.text)
+        assertTrue(session.onlyHere, "el editor se cerraría")
+        // Con espacio otra vez, queda.
+        full = false
+        session.keep()
+        settle()
+        assertEquals("a\nprimero y segundo\nc\n", drafts.load("nota")?.text)
+    }
+
+    @Test
+    fun `N4 medio emoji no impide dejar el borrador`() = onMain {
+        val session = open(editing(Vault("a\n")))
+        session.type("a\nuna idea \uD83D\n")
+        session.keep()
+        settle()
+        assertTrue("una idea" in drafts.load("nota")?.text.orEmpty())
+        assertTrue(!session.onlyHere, "dice que no cupo")
+    }
+
+    @Test
     fun `al azar, una sesión con espacio que va y viene no pierde lo escrito ni repite`() = onMain {
         val wrong = ArrayList<String>()
         for (seed in 0 until 60_000) {
