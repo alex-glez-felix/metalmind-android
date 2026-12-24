@@ -2,7 +2,7 @@
 
 App de Android para **capturar notas rápido** en un vault de [Metalmind](https://github.com/alex-glez-felix/metalmind) y **consultarlas** sin abrir la laptop.
 
-Se abre directo en el campo de texto con el teclado arriba. Escribes, guardas, y queda lista para la siguiente. La lupa busca en el vault y abre las notas para leerlas; editarlas o reorganizarlas se hace en el escritorio.
+El icono abre [Inicio](#inicio): tus notas fijadas y las recientes, con un panel lateral para ir por carpetas y tags. El widget, el tile de Ajustes rápidos y *Compartir* abren directo el campo de texto con el teclado arriba: escribes, guardas, y queda lista para la siguiente. Las notas se leen aquí; editarlas o reorganizarlas se hace en el escritorio.
 
 No sincroniza nada por su cuenta: escribe cada captura como un archivo `.md` **nuevo** en una carpeta del vault, y la sincronización la hace la herramienta que ya uses (Syncthing, git). Como nunca modifica un archivo que ya existe, no hay conflictos. Sin tags, la nota cae al buzón.
 
@@ -18,8 +18,27 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
 ## Uso
 
 1. La primera vez, toca **Elegir carpeta del vault** y elige la carpeta donde quieres las capturas (la raíz del vault u otra dentro de él). El permiso queda guardado. Las notas de voz dejan su audio en `recordings/` dentro de esa carpeta.
-2. Escribe y guarda con el botón o con la tecla de acción del teclado (con teclado físico, `Ctrl+Enter`). La tecla de acción guarda en vez de saltar de línea: para notas de varias líneas, pega el texto.
-3. Para cambiar de carpeta, **Cambiar carpeta** arriba a la derecha.
+2. En Inicio, toca **+** para escribir una nota. Guarda con el botón o con la tecla de acción del teclado (con teclado físico, `Ctrl+Enter`). La tecla de acción guarda en vez de saltar de línea: para notas de varias líneas, pega el texto.
+3. Para cambiar de carpeta: el panel lateral → **Ajustes** → **Cambiar carpeta**.
+
+### Inicio
+
+- **Fijadas** arriba y, debajo, las 50 notas que cambiaron hace menos: título, el principio del texto (sin frontmatter ni marcas de markdown), carpeta y fecha. Si la primera línea solo repite el título, el fragmento empieza en la siguiente.
+- **Fijar**: mantén pulsada una nota de cualquier lista, o toca la chincheta con la nota abierta. Igual para quitarla. Las fijadas se guardan en la app, por la ruta de la nota, nunca en el vault: no se sincronizan, y si la nota se renombra o se mueve hay que fijarla otra vez. Una que ya no está no se ve; si vuelve, sigue fijada.
+- **+** abre la captura y la **lupa**, la búsqueda.
+- **Panel lateral** (☰, o arrastra desde el borde):
+  - **Buzón**: las notas sin tags, como en Metalmind. Las páginas de tag (`tags/<nombre>.md`) no cuentan.
+  - **Todas las notas**.
+  - **Carpetas**, plegables. El número y la lista incluyen las subcarpetas. Las que no tienen notas (`recordings/`, por ejemplo) no salen.
+  - **Tags**, de los que están en más notas a los que menos, con las mismas reglas que las [sugerencias](#tags).
+  - **Ajustes**: la carpeta del vault y qué se ve **al abrir la app** desde su icono, *Inicio* o *Captura*.
+- **Atrás** deshace el camino: de la nota a la lista de donde vino, de ahí a Inicio, y de Inicio afuera. Los `[[links]]` y `#tags` de una nota se deshacen uno a uno.
+
+Al abrir se ve lo que hay en la caché de la app y después se releen solo las notas que cambiaron.
+
+**La captura y Atrás.** Abierta con **+**, Atrás vuelve a Inicio. Abierta directo (widget, tile, o *Al abrir la app: Captura*), Atrás vuelve a donde estabas y la casa de arriba lleva a Inicio. Lo escrito sin guardar queda como borrador en la app y sigue ahí la próxima vez que se abre la captura; lo que llega por *Compartir* no toca ese borrador ni se guarda en él.
+
+Si sales de la app y vuelves por el icono, sigue donde la dejaste. Tras 5 minutos fuera, una captura sin nada escrito deja su lugar a la pantalla elegida en Ajustes.
 
 ### Tags
 
@@ -51,7 +70,7 @@ Sobre el teclado hay una barra con negrita, cursiva, lista, checkbox y código. 
 
 ### Buscar
 
-Toca la lupa arriba a la derecha (con teclado físico, `Ctrl+K`). Los resultados salen conforme escribes:
+Toca la lupa, en Inicio o en la captura (con teclado físico, `Ctrl+K`). Los resultados salen conforme escribes:
 
 - Cada palabra tiene que estar en el título (el nombre del archivo) o en el texto de la nota, en cualquier orden y sin distinguir mayúsculas ni acentos: `reunion lunes` encuentra *Reunión del lunes*. El frontmatter no se busca.
 - `#tag` deja solo las notas con ese tag, con las mismas reglas que las sugerencias (`#rust` es `#Rust`, en el texto o en `tags:`). Al escribir `#` aparecen los tags del vault, como en la captura. Se combina con palabras: `#rust async`.
@@ -71,7 +90,7 @@ Atrás, o `Esc`, vuelve a la nota anterior y luego a la búsqueda; `Ctrl+K` vuel
 
 ### Tablet y pantallas grandes
 
-Cuando la ventana es grande en las dos direcciones (al menos 600 × 480 dp: una tablet en cualquier orientación, o una ventana dividida que quede así de grande), la app se parte en dos paneles: la búsqueda a la izquierda y, a la derecha, la nota abierta o, si no hay ninguna, la captura. Un teléfono, también acostado, sigue con un panel. La app no fija la orientación: al girar se reacomoda sin perder lo escrito ni la nota abierta. Con dos paneles, la lista se relee al volver a la app y al guardar, así la nota recién guardada ya sale.
+Cuando la ventana es grande en las dos direcciones (al menos 600 × 480 dp: una tablet en cualquier orientación, o una ventana dividida que quede así de grande), la app se parte en dos paneles: la búsqueda a la izquierda y, a la derecha, la nota abierta o, si no hay ninguna, la captura. Inicio también: la lista a la izquierda y la nota a la derecha. Un teléfono, también acostado, sigue con un panel. La app no fija la orientación: al girar se reacomoda sin perder lo escrito ni la nota abierta. Con dos paneles, la lista se relee al volver a la app y al guardar, así la nota recién guardada ya sale.
 
 Con teclado físico, en la captura con dos paneles (en un panel, `Ctrl+K`, `Enter`, `Esc` y `Ctrl+Enter` hacen lo de siempre):
 
@@ -182,7 +201,7 @@ Con git funciona igual: elige la carpeta del clon (por ejemplo, la de Termux o l
 
 ## Desarrollo
 
-- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, los links (`LinkCompletion`), el formato (`Formatting`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), el markdown de la vista de nota (`NoteMarkdown`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
+- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), el markdown de la vista de nota (`NoteMarkdown`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
 - `app/`: la app, Jetpack Compose. Lee y escribe en la carpeta con el Storage Access Framework. Cuándo hay dos paneles y cómo se mueven las flechas por la lista están en `Panes`, con tests JVM: `./gradlew :app:testDebugUnitTest`.
 
 - `app/src/main/cpp/`: el puente JNI con whisper.cpp. CMake baja la versión fijada (con su SHA-256) y compila ggml con una variante por cada familia de CPU ARM (dotprod, fp16, i8mm, SVE…); al arrancar se carga la mejor que tenga el teléfono. El código nativo se compila en Release (`-O3`) también en el APK debug: sin optimizar, whisper va unas 30 veces más lento (en el emulador, 199 s contra 7 s para 24 s de audio). CI lo comprueba. Whisper usa un hilo por núcleo sin contar los pequeños (`TranscribeThreads`), nunca más que los núcleos disponibles: con un hilo de más, cada paso espera al que no tiene núcleo y tarda decenas de veces más. Hace falta el NDK (`ndk;27.3.13750724`) y CMake 3.31.6 del SDK; Gradle los instala si faltan y aceptaste las licencias. Solo `arm64-v8a` (teléfonos) y `x86_64` (emulador).

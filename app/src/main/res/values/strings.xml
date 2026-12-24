@@ -87,6 +87,41 @@
     <string name="voice_model_not_a_model">Ese archivo no es un modelo de whisper.cpp (ggml-….bin).</string>
     <string name="voice_model_error">No se pudo copiar el modelo: %1$s</string>
     <string name="voice_no_browser">No hay navegador para descargarlo. Bájalo en otro equipo desde %1$s y pásalo al teléfono.</string>
+    <!-- Inicio, panel lateral y ajustes -->
+    <string name="home">Inicio</string>
+    <string name="capture">Captura</string>
+    <string name="go_home">Ir a Inicio</string>
+    <string name="open_menu">Abrir el panel</string>
+    <string name="new_note">Nota nueva</string>
+    <string name="recent">Recientes</string>
+    <string name="pinned">Fijadas</string>
+    <string name="pinned_note">Fijada</string>
+    <string name="pin">Fijar</string>
+    <string name="unpin">Quitar de fijadas</string>
+    <string name="note_options">Opciones de la nota</string>
+    <string name="inbox">Buzón</string>
+    <string name="all_notes">Todas las notas</string>
+    <string name="folders">Carpetas</string>
+    <string name="tags">Tags</string>
+    <string name="open_folder">Desplegar %1$s</string>
+    <string name="close_folder">Plegar %1$s</string>
+    <plurals name="notes">
+        <item quantity="one">%1$d nota</item>
+        <item quantity="other">%1$d notas</item>
+    </plurals>
+    <string name="home_reading_explain">La primera vez se leen todas las notas. Después, solo las que cambien.</string>
+    <string name="home_read_failed">No se pudo leer la carpeta. Se ven las notas de la última vez.</string>
+    <string name="home_read_failed_explain">Comprueba que siga en el teléfono, o elige otra en Ajustes.</string>
+    <string name="home_empty">Todavía no hay notas</string>
+    <string name="home_empty_explain">Toca + para escribir la primera. Si tu vault está en otra carpeta, elígela en Ajustes.</string>
+    <string name="inbox_empty">El buzón está vacío</string>
+    <string name="inbox_empty_explain">Aquí salen las notas sin tags.</string>
+    <string name="tag_empty">Ninguna nota tiene este tag</string>
+    <string name="folder_empty">No hay notas en esta carpeta</string>
+    <string name="settings">Ajustes</string>
+    <string name="settings_folder">Carpeta del vault</string>
+    <string name="settings_start">Al abrir la app</string>
+    <string name="settings_start_explain">El widget, el tile y Compartir abren siempre la captura.</string>
     <string name="cancel">Cancelar</string>
     <string name="close">Cerrar</string>
 </resources>

@@ -28,8 +28,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 /**
- * Buscar en el vault y leer notas, sin editarlas. Se abre desde la captura
- * (la lupa, o `Ctrl+K` con teclado físico). En pantalla grande, la lista a la
+ * Buscar en el vault y leer notas, sin editarlas. Se abre desde Inicio o
+ * desde la captura (la lupa, o `Ctrl+K` con teclado físico). En pantalla grande, la lista a la
  * izquierda y la nota a la derecha.
  */
 class SearchActivity : ComponentActivity() {
@@ -38,7 +38,7 @@ class SearchActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val tree = VaultSettings(applicationContext).folder
         if (tree == null) {
-            // Sin carpeta no hay nada que buscar: la captura pide elegirla.
+            // Sin carpeta no hay nada que buscar: la pantalla de antes pide elegirla.
             finish()
             return
         }
@@ -53,6 +53,7 @@ class SearchActivity : ComponentActivity() {
 @Composable
 private fun SearchScreen(tree: Uri, onClose: () -> Unit) {
     val state = rememberSearchState(tree)
+    val pins = rememberPins(tree)
     BackHandler(enabled = state.opened.isNotEmpty()) { state.back() }
 
     val layout = rememberPaneLayout()
@@ -87,10 +88,10 @@ private fun SearchScreen(tree: Uri, onClose: () -> Unit) {
             )
             VerticalDivider()
             Box(Modifier.weight(1f)) {
-                if (state.openNote != null) OpenNote(state) else NoNoteOpen()
+                if (state.openNote != null) OpenNote(state, pins) else NoNoteOpen()
             }
         }
-        state.openNote != null -> OpenNote(state, root)
+        state.openNote != null -> OpenNote(state, pins, root)
         else -> SearchPane(state, twoPanes = false, navigationIcon = close, autoFocus = true, modifier = root)
     }
 }
