@@ -206,7 +206,17 @@ Medí cuánto trabaja la app por cada tecla de Gboard con el cursor a media nota
 | 250 000 | 1.7 s | 1.7 s | **13 ms** |
 | 1 000 000 | 4.5 s | 4.5 s | **12 ms** |
 
-Un cuadro dura 16 ms. **No lo medí en el S24**, que debería ser más rápido, pero la diferencia es de forma: Compose empeora con el largo de la nota y `EditText` no. `EditText` lo medí suelto; dentro de una pantalla de Compose lo vuelve a medir la PR 7.
+Un cuadro dura 16 ms. **No lo medí en el S24**, que debería ser más rápido, pero la diferencia es de forma: Compose empeora con el largo de la nota y `EditText` no. `EditText` lo medí suelto.
+
+**Dentro de una pantalla de Compose se mantiene**, medido igual con un prototipo: barra de arriba, barra de formato, y sugerencias sobre un vault de 2000 notas. Son 60 acciones por casilla, percentil 90:
+
+| Caracteres | Escribir | En un `#tag` | En un `[[link` | Listas | Barra de formato | Extender la selección |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5 000 | 11 a 14 ms | 8 ms | 14 ms | 8 ms | 22 ms | 7 ms |
+| 50 000 | 12 a 15 ms | 8 ms | 13 ms | 10 ms | 26 ms | 14 ms |
+| 250 000 | 12 a 13 ms | 9 ms | 9 ms | 9 ms | 24 ms | 7 ms |
+
+La primera versión daba de 23 a 57 ms con 5 000 y 50 000, por dos cosas que hay que cuidar: con «ajustarse al contenido», el campo volvía a medir la nota y la pantalla en cada tecla, así que lleva un tamaño fijo; y las sugerencias se buscan fuera del hilo principal. Queda una pausa de 130 a 160 ms la primera vez que salen las sugerencias de tags.
 
 **Propongo `EditText` dentro de la pantalla de Compose.** Trae además [deshacer y rehacer][tv-undo]; el de `BasicTextField` es experimental en nuestra versión. El precio es adaptar la barra, las listas y las sugerencias, que hoy hablan con el campo de Compose. Sus reglas están en `core` y no cambian, pero tienen que mirar solo el renglón del cursor y no copiar la nota en cada tecla.
 
@@ -234,7 +244,7 @@ Las tomó Ciel el 24-dic-2026 como valores iniciales. **Falta verificarlas con A
 
 Condiciones para hacerlo:
 
-- **`EditText` solo si la medición se mantiene** dentro de una pantalla de Compose, con `#` y `[[`, la barra de formato y la selección. Se mide primero, con un prototipo.
+- **`EditText` solo si la medición se mantiene** dentro de una pantalla de Compose, con `#` y `[[`, la barra de formato y la selección. Medido y cumplido el 24-dic-2026: ver *Notas largas*.
 - **La mezcla se prueba con notas y cambios al azar**: ningún renglón de ninguno de los dos lados se pierde, y lo no tocado queda byte a byte.
 
 [fsp-rename]: https://github.com/aosp-mirror/platform_frameworks_base/blob/6e47c7075b91983ae501114425ea25e6df7690c8/core/java/com/android/internal/content/FileSystemProvider.java#L281-L308
