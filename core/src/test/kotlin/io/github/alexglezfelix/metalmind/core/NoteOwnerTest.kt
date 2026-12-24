@@ -218,6 +218,8 @@ class NoteOwnerTest {
             listOf("a\n", "a\nuno\n", "x\na\nuno\n", "x\na\nuno\n"),
             // No llegó nada.
             listOf("a\nb\n", "a\nmio\nb\n", "a\nb\nsuyo\n", "a\nmio\nb\nsuyo\n"),
+            // Llegó, y después algo suyo antes de lo mío, con mi renglón vacío.
+            listOf("a\nb\n", "b\n\nmio\n", "b\nsuyo\n\nmio\nmás\n", "b\nsuyo\n\nmio\nmás\n"),
         )
         for ((before, after, now, want) in cases) {
             val disk = crashed(before, after, now)
@@ -264,6 +266,34 @@ class NoteOwnerTest {
             assertNull(editing.draft(NOTE))
         }
         assertTrue(told > 20)
+    }
+
+    @Test
+    fun `morir en cualquier paso de Separar no repite lo que sigue en la nota`() {
+        for (die in 0..60) {
+            clean()
+            val disk = Disk().apply { text = "x\na\n" }
+            val cutDrafts = object : NoteDrafts by drafts {
+                override fun save(draft: NoteDraft) = disk.before(disk.steps++).also { drafts.save(draft) }
+            }
+            val cut = CutJournal(File(dir, "ediciones"), disk)
+            val saved = assertIs<EditorResult.Saved>(editing(disk, cutDrafts, cut).save(NoteDraft(NOTE, "a\n".toByteArray(), "a\nmio\n", 0)))
+            disk.steps = 0
+            disk.before = { if (it == die) throw Killed() }
+            runCatching { editing(disk, cutDrafts, cut).undo(assertNotNull(saved.joined)) }
+            disk.before = {}
+            val editing = editing(disk)
+            editing.recover { true }
+            val open = assertIs<NoteEditing.Opened.Draft>(editing.open(NOTE))
+            if (open.unsaved) {
+                val result = editing.save(open.draft)
+                if (result is EditorResult.Conflict) {
+                    val answers = Rewrite.Answers(NoteVersion.of(result.theirs), result.merged.conflicts.map { MergeChoice.Both })
+                    assertIs<EditorResult.Saved>(editing.save(editing.draft(NOTE)!!, answers), "$die")
+                }
+            }
+            assertEquals("x\na\nmio\n", disk.text, "$die")
+        }
     }
 
     @Test
