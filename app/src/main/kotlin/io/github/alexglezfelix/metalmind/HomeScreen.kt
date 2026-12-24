@@ -316,7 +316,8 @@ private fun NoteListPane(
                 Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_note))
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        // Con una nota abierta al lado, el aviso sale en ella.
+        snackbarHost = { if (opened == null) SnackbarHost(snackbar) },
     ) { padding ->
         NoteList(
             place = place,
