@@ -86,11 +86,13 @@ fun EditorScreen(
     /** Qué decir de cómo salió; con `null`, nada. */
     suspend fun tell(result: EditorResult?) {
         if (result is EditorResult.Conflict) {
-            // Al volver a la app: se avisa y no se abre nada solo.
+            // Al volver a la app: se avisa y no se abre nada solo. Hasta que se
+            // vea o se cierre: si se fuera, parecería que se guardó.
             val answer = snackbar.showSnackbar(
                 context.getString(R.string.editor_conflict),
                 actionLabel = context.getString(R.string.merge_see),
-                duration = SnackbarDuration.Long,
+                withDismissAction = true,
+                duration = SnackbarDuration.Indefinite,
             )
             if (answer == SnackbarResult.ActionPerformed) conflict = result
             return
