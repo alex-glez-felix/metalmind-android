@@ -136,4 +136,12 @@ class TagScannerTest {
             TagScanner.markup(text),
         )
     }
+
+    @Test
+    fun `un corchete sin cerrar no cambia qué es código`() {
+        // Buscar el cierre del `[` recorre la línea entera antes que los tags:
+        // el último backtick, suelto, no hace que los de antes lo estén.
+        assertEquals(listOf("sí"), TagScanner.tags("[a `#no` #sí `"))
+        assertEquals(listOf("a", "b"), TagScanner.tags("[x](y #a) [z $5 #b $6"))
+    }
 }

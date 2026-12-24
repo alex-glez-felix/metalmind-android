@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import io.github.alexglezfelix.metalmind.core.VaultFiles
 import io.github.alexglezfelix.metalmind.core.VaultIndex
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -21,6 +22,10 @@ import kotlin.coroutines.cancellation.CancellationException
 class VaultState {
     /** `null` mientras se lee la caché; después, al día con el vault. */
     var index by mutableStateOf<VaultIndex?>(null)
+        private set
+
+    /** Las imágenes del vault; `null` hasta que se lista. */
+    var images by mutableStateOf<VaultImages?>(null)
         private set
     var reading by mutableStateOf(true)
         private set
@@ -38,12 +43,15 @@ class VaultState {
 
     internal suspend fun load(context: Context, tree: Uri) {
         if (index == null) index = Vaults.cached(context, tree)
+        if (images == null) images = Vaults.images(tree)
         try {
             index = Vaults.refresh(context, tree)
+            images = Vaults.images(tree)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             // Sin acceso a la carpeta o con el proveedor fallando, queda lo de la caché.
+            if (images == null) images = VaultImages(tree, VaultFiles.EMPTY)
             readFailed = true
             reading = false
             return

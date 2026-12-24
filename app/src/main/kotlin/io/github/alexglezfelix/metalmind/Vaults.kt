@@ -14,7 +14,8 @@ import kotlinx.coroutines.withContext
  * buscar nunca lee el vault, solo el índice.
  */
 object Vaults {
-    private class Loaded(val tree: Uri, val index: VaultIndex)
+    /** [images] es `null` hasta que se lista el vault: no están en la caché. */
+    private class Loaded(val tree: Uri, val index: VaultIndex, val images: VaultImages?)
 
     @Volatile
     private var loaded: Loaded? = null
@@ -23,7 +24,7 @@ object Vaults {
     /** Lo que ya hay, enseguida: en memoria o, si no, de la caché de la app. */
     suspend fun cached(context: Context, tree: Uri): VaultIndex = withContext(Dispatchers.IO) {
         loaded?.takeIf { it.tree == tree }?.index
-            ?: VaultCache(context.applicationContext, tree).cached().also { keep(tree, it) }
+            ?: VaultCache(context.applicationContext, tree).cached().also { loaded = Loaded(tree, it, null) }
     }
 
     /**
@@ -35,11 +36,12 @@ object Vaults {
         refreshing.withLock {
             val cache = VaultCache(context.applicationContext, tree)
             val base = loaded?.takeIf { it.tree == tree }?.index ?: cache.cached()
-            cache.refresh(base).also { keep(tree, it) }
+            val now = cache.refresh(base)
+            loaded = Loaded(tree, now.index, VaultImages(tree, now.images))
+            now.index
         }
     }
 
-    private fun keep(tree: Uri, index: VaultIndex) {
-        loaded = Loaded(tree, index)
-    }
+    /** Las imágenes del vault, de la última vez que se puso al día. */
+    fun images(tree: Uri): VaultImages? = loaded?.takeIf { it.tree == tree }?.images
 }

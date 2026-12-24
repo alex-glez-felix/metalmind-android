@@ -6,6 +6,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Un `.md` del vault tal como lo lista la carpeta, sin leerlo. [path] es la
@@ -264,21 +265,70 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
      * corta, como Obsidian; entre las igual de cortas, la escrita igual, como
      * Metalmind.
      */
-    fun resolve(target: String): IndexedNote? {
+    fun resolve(target: String): IndexedNote? = resolveId(target)?.let(::note)
+
+    /** Una nota como la busca [resolve]: su ruta sin `.md`, tal cual y en [linkKey]. */
+    private class Destination(val id: String, val file: String, val path: String, val key: String) {
+        val depth = file.count { it == '/' }
+    }
+
+    /** Todas, por nombre: lo último de su ruta y de lo que dice el link es lo mismo. */
+    private val destinations: Map<String, List<Destination>> by lazy {
+        files.map { (id, entry) ->
+            val path = TagName.nfc(stripMd(entry.path))
+            Destination(id, entry.path, path, linkKey(path))
+        }.groupBy { it.key.substringAfterLast('/') }
+    }
+
+    private fun resolveId(target: String): String? {
         val written = TagName.nfc(target.substringBefore('#').substringBefore('^').trim().removeSuffix(".md"))
         val wanted = linkKey(written)
         if (wanted.isEmpty()) return null
-        return files.entries
-            .filter { (_, entry) ->
-                val path = linkKey(stripMd(entry.path))
-                path == wanted || path.endsWith("/$wanted")
-            }
+        return destinations[wanted.substringAfterLast('/')].orEmpty()
+            .filter { it.key == wanted || it.key.endsWith("/$wanted") }
             .minWithOrNull(
-                compareBy<Map.Entry<String, Entry>> { it.value.path.count { c -> c == '/' } }
-                    .thenBy { TagName.nfc(stripMd(it.value.path)).let { p -> p != written && !p.endsWith("/$written") } }
-                    .thenBy { it.value.path },
-            )
-            ?.let { (id, entry) -> IndexedNote(id, entry.path, entry.modified, entry.text) }
+                compareBy<Destination> { it.depth }
+                    .thenBy { it.path != written && !it.path.endsWith("/$written") }
+                    .thenBy { it.file },
+            )?.id
+    }
+
+    /** Los de cada nota que ya se pidieron: el índice no cambia, así que siguen valiendo. */
+    private val foundBacklinks = ConcurrentHashMap<String, List<Backlink>>()
+
+    /** [backlinks] si ya se buscaron, sin esperar. */
+    fun knownBacklinks(id: String): List<Backlink>? = foundBacklinks[id]
+
+    /**
+     * Las notas con algún link que lleva a la nota [id] según [resolve], la más
+     * reciente primero, y los renglones donde lo hacen. Cuentan los links que
+     * se tocan al leer: los de código, comentarios y frontmatter no, ni los de la
+     * nota a sí misma. Lee las notas que la nombran, así que va fuera del hilo
+     * principal; [check] corre entre una y otra para poder cancelar.
+     */
+    fun backlinks(id: String, check: () -> Unit = {}): List<Backlink> {
+        foundBacklinks[id]?.let { return it }
+        val note = files[id] ?: return emptyList()
+        val name = TagName.nfc(NoteSearch.title(note.path))
+        val leadsHere = HashMap<String, Boolean>()
+        val found = ArrayList<Backlink>()
+        for ((other, entry) in newestFirst) {
+            check()
+            if (other == id || !mayLink(entry.text, name)) continue
+            val lines = NoteMarkdown.parse(entry.text).lines().mapNotNull { line ->
+                val links = line.spans.filter { it is NoteLink && leadsHere.getOrPut(it.target) { resolveId(it.target) == id } }
+                if (links.isEmpty()) null else BacklinkLine.of(line.text, links.map { it.start until it.end })
+            }.toList()
+            if (lines.isNotEmpty()) found += Backlink(other, entry.path, lines)
+        }
+        foundBacklinks[id] = found
+        return found
+    }
+
+    /** Si vale la pena leer [text] buscando un link a [name]: lo nombra, o puede hacerlo con `%20`. */
+    private fun mayLink(text: String, name: String): Boolean {
+        val markdown = "](" in text
+        return ((markdown || "[[" in text) && text.contains(name, ignoreCase = true)) || (markdown && '%' in text)
     }
 
     private fun linkKey(s: String) = TagName.nfc(s).lowercase(Locale.ROOT)

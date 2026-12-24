@@ -29,15 +29,16 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,7 +81,7 @@ class SearchState(
     fieldState: MutableState<TextFieldValue>,
     selectedState: MutableState<String?>,
     openedState: MutableState<List<String>>,
-    private val vault: VaultState = VaultState(),
+    internal val vault: VaultState = VaultState(),
 ) {
     /** `null` mientras se lee la caché; después, al día con el vault. */
     val index: VaultIndex? get() = vault.index
@@ -136,6 +137,11 @@ class SearchState(
         val note = index?.resolve(target) ?: return false
         opened = opened + note.id
         return true
+    }
+
+    /** Abre una nota encima de la que se ve, como un `[[link]]`. */
+    fun open(id: String) {
+        opened = opened + id
     }
 
     /** Vuelve a la nota anterior. `false` si no había ninguna abierta. */
@@ -286,15 +292,26 @@ fun OpenNote(state: SearchState, pins: PinnedNotes, modifier: Modifier = Modifie
     val note = state.index?.note(id)
     val scope = rememberCoroutineScope()
     val missingFormat = stringResource(R.string.link_missing)
-    // Otra nota, desde arriba: sin la clave, el scroll de la anterior se queda.
-    key(id) {
+    // Otra nota, desde arriba; al volver con Atrás, cada una donde iba.
+    val scrolls = rememberSaveableStateHolder()
+    val depth = state.opened.size
+    val key = "$depth\n$id"
+    scrolls.SaveableStateProvider(key) {
+        DisposableEffect(key) {
+            onDispose {
+                // Solo se guarda si se abrió otra encima.
+                if (state.opened.size <= depth || state.opened[depth - 1] != id) scrolls.removeState(key)
+            }
+        }
         NoteScreen(
             note = note,
+            vault = state.vault,
             onBack = { state.back() },
             onTag = state::searchTag,
             onLink = { target ->
                 if (!state.follow(target)) scope.launch { state.snackbar.showSnackbar(missingFormat.format(target)) }
             },
+            onOpen = state::open,
             snackbar = state.snackbar,
             actions = { if (note != null) PinButton(pins, note.path) },
             modifier = modifier,
