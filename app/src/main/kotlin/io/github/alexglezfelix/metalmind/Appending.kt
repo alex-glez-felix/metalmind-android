@@ -191,11 +191,10 @@ fun AppendBar(state: AppendState, noteText: String, index: VaultIndex, onDone: (
             // Aunque se salga de la nota, lo empezado termina.
             val result = withContext(NonCancellable + Dispatchers.IO) { Appending.get(context).append(state.note, text) }
             if (result == AppendResult.Saved) {
-                // Lo escrito mientras se guardaba sigue ahí.
-                if (state.field.text == text) {
-                    state.field = TextFieldValue()
-                    state.open = false
-                }
+                // Lo escrito mientras se guardaba sigue ahí, sin lo que ya está en la nota.
+                val rest = if (state.field.text.startsWith(text)) state.field.text.substring(text.length).trimStart('\n') else state.field.text
+                state.field = TextFieldValue(rest, TextRange(rest.length))
+                state.open = rest.isNotBlank()
             } else if (state.field.text == text) {
                 state.reload()
             }
@@ -224,7 +223,9 @@ fun AppendBar(state: AppendState, noteText: String, index: VaultIndex, onDone: (
             }
             TextField(
                 value = state.field,
-                onValueChange = { state.field = continueList(state.field, it) },
+                // Al cerrarse, el teclado entrega otra vez lo que estaba componiendo:
+                // ya guardado, volvería como borrador.
+                onValueChange = { if (state.open) state.field = continueList(state.field, it) },
                 placeholder = { Text(stringResource(R.string.append_placeholder)) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 colors = TextFieldDefaults.colors(
