@@ -267,6 +267,36 @@ class NoteOwnerTest {
     }
 
     @Test
+    fun `Separar sin espacio no cambia nada, ni de qué parte lo escrito después`() {
+        var left = Int.MAX_VALUE
+        fun spend() { if (left-- <= 0) throw IOException("No space left on device") }
+        for (room in 0..3) {
+            clean()
+            left = Int.MAX_VALUE
+            val disk = Disk().apply { text = "x\na\n" }
+            val tightDrafts = object : NoteDrafts by drafts {
+                override fun save(draft: NoteDraft) = spend().also { drafts.save(draft) }
+            }
+            val tightJournal = object : EditJournal by journal {
+                override fun put(edit: PendingEdit) = spend().also { journal.put(edit) }
+            }
+            val editing = editing(disk, tightDrafts, tightJournal)
+            val saved = assertIs<EditorResult.Saved>(editing.save(NoteDraft(NOTE, "a\n".toByteArray(), "a\nmio\n", 0)))
+            assertEquals("x\na\nmio\n", disk.text)
+            val kept = editing.keep(NoteDraft(NOTE, saved.note, "x\na\nmio\nsigo\n", 0, version = 5))
+            left = room
+            val undone = editing.undo(assertNotNull(saved.joined), kept.text, kept.base, kept.version)
+            left = Int.MAX_VALUE
+            if (undone) continue
+            assertEquals("x\na\nmio\n", disk.text, "$room")
+            val draft = assertNotNull(editing.draft(NOTE))
+            assertEquals(kept.text, draft.text, "$room")
+            assertIs<EditorResult.Saved>(editing.save(draft), "$room")
+            assertEquals("x\na\nmio\nsigo\n", disk.text, "$room")
+        }
+    }
+
+    @Test
     fun `quien manda dos veces sin leer lo que quedó no repite lo suyo`() {
         val editing = editing(Disk().apply { text = "a\n" })
         val one = open(editing)
