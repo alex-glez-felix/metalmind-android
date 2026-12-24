@@ -3,7 +3,7 @@ package io.github.alexglezfelix.metalmind
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.alexglezfelix.metalmind.core.EditResult
@@ -228,47 +229,52 @@ fun EditorScreen(
         )
     }
 
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = ::leave) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                    }
-                },
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                actions = {
-                    IconButton(onClick = { save() }, enabled = session.dirty && !session.saving) {
-                        Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.save))
-                    }
-                    Box {
-                        var menu by remember { mutableStateOf(false) }
-                        IconButton(onClick = { menu = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.editor_more))
+    BoxWithConstraints(modifier.imePadding()) {
+        // Acostado y con el teclado, la barra de arriba no dejaría dónde escribir.
+        val short = maxHeight < SHORT
+        Scaffold(
+            topBar = {
+                if (!short) TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = ::leave) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                         }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.editor_discard)) },
-                                enabled = session.dirty,
-                                onClick = {
-                                    menu = false
-                                    discarding = true
-                                },
-                            )
+                    },
+                    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    actions = {
+                        IconButton(onClick = { save() }, enabled = session.dirty && !session.saving) {
+                            Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.save))
                         }
-                    }
-                },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            Column(Modifier.imePadding()) {
-                CaptureToolbar(rememberSuggestions(session.field, index), onFormat = session.field::format, onSave = null)
-            }
-        },
-    ) { padding ->
-        EditorField(session.field, onSave = ::save, Modifier.padding(padding).fillMaxSize())
+                        Box {
+                            var menu by remember { mutableStateOf(false) }
+                            IconButton(onClick = { menu = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.editor_more))
+                            }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.editor_discard)) },
+                                    enabled = session.dirty,
+                                    onClick = {
+                                        menu = false
+                                        discarding = true
+                                    },
+                                )
+                            }
+                        }
+                    },
+                )
+            },
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                CaptureToolbar(
+                    rememberSuggestions(session.field, index),
+                    onFormat = session.field::format,
+                    onSave = if (short && session.dirty && !session.saving) ({ save() }) else null,
+                )
+            },
+        ) { padding ->
+            EditorField(session.field, onSave = ::save, Modifier.padding(padding).fillMaxSize())
+        }
     }
 }
 
@@ -286,3 +292,6 @@ fun notEditable(context: Context, reason: EditResult.Reason): String =
     context.getString(if (reason == EditResult.Reason.TooBig) R.string.append_too_big else R.string.append_not_text)
 
 private const val DRAFT_MS = 1000L
+
+/** Menos alto que esto no caben las dos barras y unos renglones. */
+private val SHORT = 320.dp
