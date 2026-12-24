@@ -171,6 +171,28 @@ class NoteAppenderTest {
     }
 
     @Test
+    fun `si dijo que no se agregó y sí quedó, seguir escribiendo no lo repite`() {
+        var told = 0
+        for (at in 0..60) for (lasts in 1..4) {
+            clean()
+            val disk = Disk().apply { text = "a\n" }
+            // Aquí solo falla el almacenamiento de las notas.
+            val drafts = Drafts(Disk())
+            disk.before = { if (it in at until at + lasts) throw IOException("EIO") }
+            val appender = NoteAppender(NoteWriter(disk, FileEditJournal(dir)), drafts)
+            val first = runCatching { appender.append(NOTE, "leche") }.getOrNull()
+            disk.before = {}
+            if (first !is AppendResult.NotSaved) continue
+            told++
+            // Se siguió en el mismo renglón, o en otro.
+            val text = if (lasts % 2 == 0) "leche\npan" else "leche entera"
+            assertEquals(AppendResult.Saved, appender.append(NOTE, text), "$at+$lasts")
+            assertEquals("a\n$text\n", disk.text, "$at+$lasts")
+        }
+        assertTrue(told > 20, "$told")
+    }
+
+    @Test
     fun `agregar no se lleva lo que dejó otra pantalla`() {
         val disk = Disk().apply { text = "a\n" }
         val drafts = Drafts(disk).apply { texts[NOTE] = "de otra pantalla" }
