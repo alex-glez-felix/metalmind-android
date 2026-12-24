@@ -98,6 +98,9 @@ class EditorState(text: String, cursor: Int) {
         field.post { field.context.getSystemService(InputMethodManager::class.java).showSoftInput(field, 0) }
     }
 
+    /** Si está en alguna pantalla. */
+    internal val shown get() = view != null
+
     /** Un cambio que no escribió la persona. */
     internal var silent = false
 
@@ -107,13 +110,19 @@ class EditorState(text: String, cursor: Int) {
     }
 
     internal fun attach(field: EditText) {
+        // La misma nota puede estar en otra pantalla, que no se ha enterado: vale lo que diga su campo.
+        view?.let(::detach)
         field.setText(kept)
         field.setSelection(keptCursor.coerceIn(0, field.length()))
         view = field
         kept = ""
     }
 
-    internal fun detach() {
+    /** Si [field] es el que se está usando, y no uno que otra pantalla no ha quitado. */
+    internal fun uses(field: EditText) = view === field
+
+    internal fun detach(field: EditText) {
+        if (!uses(field)) return
         kept = text
         keptCursor = cursor
         view = null
@@ -188,7 +197,7 @@ fun EditorField(state: EditorState, onSave: () -> Unit, modifier: Modifier = Mod
             val side = (reading.padding.value * field.resources.displayMetrics.density).toInt()
             if (field.paddingLeft != side) field.setPadding(side, side / 2, side, side / 2)
         },
-        onRelease = { state.detach() },
+        onRelease = { state.detach(it) },
         modifier = modifier,
     )
 }
@@ -230,14 +239,15 @@ internal class NoteEditText(context: Context, private val state: EditorState) : 
 
     override fun onDetachedFromWindow() {
         // Sin el campo, el teclado se quedaría tapando lo que sigue. Después de esto ya no hay ventana a la que pedírselo.
-        context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
+        // Con la nota en otra pantalla, el teclado es de aquella.
+        if (state.uses(this) || !state.shown) context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         super.onDetachedFromWindow()
     }
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         @Suppress("SENSELESS_COMPARISON")
-        if (ready && state != null) state.selectionChanged(this)
+        if (ready && state != null && state.uses(this)) state.selectionChanged(this)
     }
 
     override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
@@ -280,7 +290,7 @@ internal class NoteEditText(context: Context, private val state: EditorState) : 
                     continuing = false
                 }
             }
-            if (!continuing && !state.silent) {
+            if (!continuing && !state.silent && state.uses(this@NoteEditText)) {
                 state.textChanged()
                 state.selectionChanged(this@NoteEditText)
             }

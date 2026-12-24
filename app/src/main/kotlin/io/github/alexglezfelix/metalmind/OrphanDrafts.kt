@@ -1,5 +1,6 @@
 package io.github.alexglezfelix.metalmind
 
+import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
@@ -31,28 +32,46 @@ import kotlinx.coroutines.launch
 
 /**
  * Lo escrito en una nota que ya no está: no hay dónde abrirlo, así que se
- * pregunta en Inicio. No se revive sola: pudieron borrarla a propósito.
+ * pregunta en Inicio. No se revive sola: pudieron borrarla a propósito. Al
+ * elegir otra carpeta, lo de las notas que también están en ella las sigue; de
+ * las demás se avisa una vez.
  */
 @Composable
 fun OrphanDrafts(tree: Uri, vault: VaultState, snackbar: SnackbarHostState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val unsaved by Editing.unsaved.collectAsState()
+    val seen = remember(tree) { SeenElsewhere(context, tree) }
     var later by remember { mutableStateOf(emptySet<String>()) }
     // Solo con el vault recién leído: el índice de la caché puede no conocer una nota nueva.
     val index = vault.index?.takeIf { !vault.reading && !vault.readFailed } ?: return
-    val note = unsaved.firstOrNull { it !in later && Appending.id(tree, it)?.let(index::note) == null && Appending.id(tree, it) != null } ?: return
+    var brought by remember(tree) { mutableStateOf(false) }
+    LaunchedEffect(tree) {
+        Editing.bring(context, tree) { index.note(it) != null }
+        brought = true
+    }
+    if (!brought) return
+    val note = unsaved.firstOrNull { note ->
+        val id = Appending.id(tree, note)
+        note !in later && if (id == null) note !in seen else index.note(id) == null
+    } ?: return
+    val other = Appending.id(tree, note) == null
+    fun leave() {
+        if (other) seen += note
+        later = later + note
+    }
     var draft by remember { mutableStateOf<NoteDraft?>(null) }
     LaunchedEffect(note) { draft = Editing.draft(context, note) }
     val lost = draft?.takeIf { it.note == note } ?: return
     val saved = stringResource(R.string.saved)
     val failed = stringResource(R.string.error_write)
+    val notForgotten = stringResource(R.string.editor_discard_failed)
     AlertDialog(
-        onDismissRequest = { later = later + note },
-        title = { Text(stringResource(R.string.orphan_title)) },
+        onDismissRequest = ::leave,
+        title = { Text(stringResource(if (other) R.string.orphan_other_title else R.string.orphan_title)) },
         text = {
             Column {
-                Text(stringResource(R.string.orphan_explain, Appending.path(tree, note).removeSuffix(".md")))
+                Text(stringResource(if (other) R.string.orphan_other_explain else R.string.orphan_explain, Appending.path(tree, note).removeSuffix(".md")))
                 SelectionContainer(Modifier.padding(top = 12.dp).heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
                     Text(lost.text.take(PREVIEW), style = MaterialTheme.typography.bodyLarge)
                 }
@@ -63,20 +82,40 @@ fun OrphanDrafts(tree: Uri, vault: VaultState, snackbar: SnackbarHostState) {
                 onClick = {
                     scope.launch {
                         val message = try {
-                            saved.format(Editing.saveApart(context, tree, note, lost.text)).also { vault.refresh() }
+                            saved.format(Editing.saveApart(context, tree, lost)).also { vault.refresh() }
                         } catch (e: IOException) {
-                            later = later + note
                             failed.format(e.message)
                         }
+                        // Si no se pudo olvidar o guardar, que no pregunte otra vez enseguida.
+                        leave()
                         snackbar.showSnackbar(message, duration = SnackbarDuration.Long)
                     }
                 },
             ) { Text(stringResource(R.string.orphan_save)) }
         },
         dismissButton = {
-            TextButton(onClick = { scope.launch { Editing.forget(context, note) } }) { Text(stringResource(R.string.append_lost_forget)) }
+            TextButton(onClick = {
+                    scope.launch {
+                        try {
+                            Editing.forget(context, note)
+                        } catch (_: IOException) {
+                            leave()
+                            snackbar.showSnackbar(notForgotten, duration = SnackbarDuration.Long)
+                        }
+                    }
+                }) { Text(stringResource(R.string.append_lost_forget)) }
         },
     )
+}
+
+/** De qué notas de otras carpetas ya se avisó estando en [tree]: preguntar cada vez que se abre la app cansaría. */
+private class SeenElsewhere(context: Context, private val tree: Uri) {
+    private val prefs = context.getSharedPreferences("borradores", Context.MODE_PRIVATE)
+
+    operator fun contains(note: String) = note in prefs.getStringSet(tree.toString(), null).orEmpty()
+
+    operator fun plusAssign(note: String) =
+        prefs.edit().putStringSet(tree.toString(), prefs.getStringSet(tree.toString(), null).orEmpty() + note).apply()
 }
 
 /** Lo que se enseña de una nota larga: basta para reconocerla. */

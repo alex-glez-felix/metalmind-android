@@ -101,7 +101,7 @@ class SafNoteFiles(private val resolver: ContentResolver) : NoteFiles {
 }
 
 /** Todo lo que falle, como [IOException]: el sistema da [ErrnoException] y el proveedor, lo que sea. */
-private inline fun <T> access(block: () -> T): T = try {
+internal inline fun <T> access(block: () -> T): T = try {
     block()
 } catch (e: ErrnoException) {
     throw IOException(e.message, e)
