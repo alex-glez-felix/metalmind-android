@@ -233,7 +233,7 @@ private fun NoteTags(tags: List<String>, onTag: (String) -> Unit) {
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (tag in tags) SuggestionChip(onClick = { onTag(tag) }, label = { Text("#$tag", color = LocalLook.current.note.tag) })
+        for (tag in tags) SuggestionChip(onClick = { onTag(tag) }, label = { Text("#$tag", color = LocalLook.current.tagMark) })
     }
 }
 

@@ -74,8 +74,8 @@ class Look(
     val note: NoteColors,
     /** El fondo del texto seleccionado; `null` con los colores del teléfono, que ya traen el suyo. */
     val selection: Color? = null,
-    /** El `#` de los tags en el panel lateral. */
-    val tagMark: Color = scheme.onSurface,
+    /** Los tags fuera del texto: el panel lateral y el principio de una nota. */
+    val tagMark: Color = Color.Unspecified,
     /** De `h1` a `h6`, en veces el texto; `null` con los tamaños de Material. */
     val headings: List<ThemeHeading>? = null,
     /** Las fórmulas, en veces el texto que las rodea. Las letras de KaTeX son más chicas que las de Android. */
@@ -197,7 +197,7 @@ class Look(
                 scheme = scheme,
                 note = note,
                 selection = raw("ui.selection"),
-                tagMark = text("syntax.tag", listOf(panel, selected)),
+                tagMark = text("syntax.tag", listOf(background, panel, selected)),
                 headings = theme.headings,
                 mathScale = theme.mathSize,
             )
