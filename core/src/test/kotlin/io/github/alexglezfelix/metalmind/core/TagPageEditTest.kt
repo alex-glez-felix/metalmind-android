@@ -250,4 +250,26 @@ class TagPageEditTest {
         assertEquals(emptyList(), search.find("zzzz"))
         assertEquals(60, search.find("a").size)
     }
+
+    @Test
+    fun `la plantilla que pide`() {
+        assertEquals("---\ntemplate: trabajo/semanal\n---\n", TagPageEdit.create(listOf(PageChange.Template("trabajo/semanal"))))
+        assertEquals(rust.replace("# fin\n", "# fin\ntemplate: reunión\n"), apply(rust, PageChange.Template("reunión")))
+        val page = "---\ntemplate: vieja  # a mano\ncolor: rojo\n---\nTexto\n"
+        assertEquals(page.replace("vieja", "\"Con espacios: y # signos\""), apply(page, PageChange.Template("Con espacios: y # signos")))
+        assertEquals("---\n# a mano\ncolor: rojo\n---\nTexto\n", apply(page, PageChange.Template(null)))
+        // Una que no vale no se escribe.
+        assertNull(apply(page, PageChange.Template("../fuera")))
+        for (name in listOf("007", "null", "a, b", "[x]", "- x", "#uno", "di \"eso\"", "reunio\u0301n")) {
+            assertEquals(name, TagPage.of("x", assertNotNull(apply(page, PageChange.Template(name)), name)).template)
+        }
+    }
+
+    @Test
+    fun `si la plantilla de la página cambió por fuera, no se pisa`() {
+        val seen = TagPage.of("", "---\ntemplate: a\n---\n")
+        val change = NoteEdit.PageFields(seen, listOf(PageChange.Template("b")))
+        assertEquals(EditResult.Changed, NoteEditor.apply("---\ntemplate: c\n---\n".toByteArray(), change))
+        assertIs<EditResult.Edited>(NoteEditor.apply("---\ntemplate: a\ncolor: azul\n---\n".toByteArray(), change))
+    }
 }

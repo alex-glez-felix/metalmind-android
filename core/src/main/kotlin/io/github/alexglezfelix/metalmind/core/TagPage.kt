@@ -74,6 +74,8 @@ data class TagPage(
     /** Tal como los declara; cuáles aplican lo dice [TagGraph]. */
     val aliases: List<String> = emptyList(),
     val parents: List<String> = emptyList(),
+    /** La plantilla de una nota nueva con este tag, por su nombre ([NoteTemplate.name]). */
+    val template: String? = null,
 ) {
     val key: String = TagName.key(name)
 
@@ -94,6 +96,7 @@ data class TagPage(
                 icon = single("icon")?.let(TagIcon::parse),
                 aliases = tags("aliases"),
                 parents = tags("parents"),
+                template = single("template")?.let(NoteTemplate::name),
             )
         }
     }
@@ -139,6 +142,12 @@ class TagGraph(pages: Collection<TagPage>) {
     fun parents(key: String): List<String> = parents[key].orEmpty()
 
     fun children(key: String): List<String> = children[key].orEmpty()
+
+    /** Los tags cuya página pide [template]. No se hereda: los que cuelgan de ellos no la piden. */
+    fun askingFor(template: String): List<String> {
+        val name = TagName.nfc(template)
+        return pages.values.filter { page -> page.template?.let(TagName::nfc) == name }.map { it.name }
+    }
 
     /** Los tags que nombra algún `parents`, existan o no por su cuenta. */
     val parentKeys: Set<String> get() = children.keys

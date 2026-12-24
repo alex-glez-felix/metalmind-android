@@ -65,7 +65,11 @@ La carpeta se cambia en **Ajustes** → **Plantillas**: si en el escritorio camb
 
 **Escribir una plantilla nueva**: en el panel lateral, el **+** de *Plantillas*. Pide el nombre y abre la pantalla de la captura, con *Nombre*, *Fecha* y *Hora* sobre el teclado para poner `{{title}}`, `{{date}}` y `{{time}}` donde está el cursor. Se guarda en la carpeta de plantillas, que se crea si falta; si ya hay una con ese nombre, avisa y no la pisa. Cambiar una que ya existe se hace en el escritorio.
 
-La plantilla que pide la página de un tag no está en el teléfono.
+**La plantilla de un tag** es la misma del escritorio: `template: reunion` en `tags/reunion.md`. Se elige al [personalizar el tag](#color-ícono-alias-y-padres-de-un-tag).
+
+- El **+** en la lista de ese tag empieza la nota con su plantilla y con el tag en `tags:`. Si había algo sin guardar en la captura, sale eso y la plantilla no se pone sola. Si la plantilla ya no está, lo dice y la captura empieza vacía.
+- En la lista de plantillas, cada una dice qué tags la piden. Al elegirla a mano, la nota lleva el tag solo si la pide **uno**; si la piden varios, ninguno, porque sería adivinar.
+- Un tag no hereda la plantilla de los tags en los que está, y la nota del día no lleva ninguno de estos tags.
 
 ### Nota del día
 
@@ -109,6 +113,7 @@ parents: [lenguajes]
 - **Color**: en el panel, en las sugerencias y en los tags de las notas. Con nombre: `rojo`, `naranja`, `amarillo`, `verde`, `cian`, `azul`, `morado`, `rosa` y `gris`. Los que tiene el tema elegido salen de sus `board_color`. Si un color no se leería sobre el fondo, se aclara u oscurece lo justo. Un nombre que no está en la lista deja el color de siempre.
 - **Ícono**: en el panel, en las sugerencias y en los tags del frontmatter de una nota (en medio del texto, solo el color). Un emoji o uno de los 6257 de [Tabler](https://tabler.io/icons), `tabler:nombre`, con los rellenos como `tabler:book-filled`. Si el ícono no existe o es de otro set, se ve `#` en el panel.
 - **Alias**: `#rs` y `#rust` son el mismo tag en las listas, los conteos y la búsqueda. Al escribir `#rs` se ofrece *#rust (rs)* y se escribe `#rust`. No aplica un alias que tiene página propia o que declaran dos tags.
+- **Plantilla**: con la que empiezan sus [notas nuevas](#plantillas).
 - **Padres**: `#lenguajes` trae también las notas de `#rust` y las de lo que cuelgue de él. En el panel, un tag con varios padres sale bajo cada uno, y una vuelta (`a` dentro de `b` dentro de `a`) se corta donde se repite.
 
 Con el YAML roto, la página solo dice que el tag existe. Buscar un `#tag` no trae páginas de tag; buscar por su texto, sí.
@@ -352,7 +357,7 @@ Con git funciona igual: elige la carpeta del clon (por ejemplo, la de Termux o l
 
 ## Desarrollo
 
-- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, sus páginas y de quién cuelga cada uno (`TagPage`, `TagGraph`), cambiar un campo de una página sin tocar el resto (`TagPageEdit`), los íconos (`Tabler`, el mismo archivo que trae el escritorio), las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), las plantillas (`NoteTemplate`, `DateFormat`, `NoteTitle`), crear tags y plantillas sin pisar (`NewFile`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`. Las del editor corren historias al azar; con `-Pazar=largo`, millones, en varios minutos.
+- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, sus páginas y de quién cuelga cada uno (`TagPage`, `TagGraph`), cambiar un campo de una página sin tocar el resto (`TagPageEdit`), los íconos (`Tabler`, el mismo archivo que trae el escritorio), las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), las plantillas (`NoteTemplate`, `DateFormat`, `NoteTitle`) y sus tags (`TagsField`), crear tags y plantillas sin pisar (`NewFile`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`. Las del editor corren historias al azar; con `-Pazar=largo`, millones, en varios minutos.
 - `app/`: la app, Jetpack Compose. Lee y escribe en la carpeta con el Storage Access Framework. Cuándo hay dos paneles y cómo se mueven las flechas por la lista están en `Panes`, con tests JVM: `./gradlew :app:testDebugUnitTest`.
 
 - Editar notas que ya existen (`NoteEditor`, `NoteWriter` y `FileEditJournal` en `core`, `SafNoteFiles` en `app`). Lo usan *agregar al final* (`NoteAppender` en `core`, `Appending` en `app`) y el editor: `NoteMerge` junta, `NoteEditing` guarda y cuida el borrador, y `EditorField` es el campo, un `EditText` porque el de Compose va lento con notas largas. El porqué y el plan, en [docs/edicion.md](docs/edicion.md). `NoteWriterDeviceTest` lo prueba en el almacenamiento de verdad, con el shell reemplazando y borrando la nota en medio: necesita un dispositivo con la carpeta ya elegida en la app; sin ella, se salta.

@@ -105,6 +105,7 @@ class CaptureActivity : ComponentActivity() {
             shared,
             direct = !fromHome,
             template = intent.getStringExtra(CaptureLaunch.EXTRA_TEMPLATE).takeIf { fromHome },
+            tag = intent.getStringExtra(CaptureLaunch.EXTRA_TAG).takeIf { fromHome },
             newTemplate = intent.getStringExtra(CaptureLaunch.EXTRA_NEW_TEMPLATE).takeIf { fromHome },
             daily = intent.getStringExtra(CaptureLaunch.EXTRA_DAILY).takeIf { fromHome },
         )
@@ -165,15 +166,16 @@ class CaptureActivity : ComponentActivity() {
 /**
  * Cómo se llegó a la captura: con el texto de "Compartir con Metalmind"
  * ([shared]) o sin él, y directo ([direct]) o desde Inicio, donde se pudo
- * elegir ya una plantilla ([template]). Con [newTemplate], lo que se escribe es
- * la plantilla de ese nombre y no una nota; con [daily], la nota del día de esa
- * ruta.
+ * elegir ya una plantilla ([template]) o la pidió el tag de la lista ([tag]).
+ * Con [newTemplate], lo que se escribe es la plantilla de ese nombre y no una
+ * nota; con [daily], la nota del día de esa ruta.
  */
 @Stable
 private class CaptureEntry(
     val shared: String?,
     direct: Boolean,
     val template: String?,
+    val tag: String?,
     val newTemplate: String?,
     val daily: String?,
 ) {
@@ -331,21 +333,29 @@ private fun CaptureScreen(
     // Las plantillas: elegir una, quizá dar el nombre de la nota, y llenarla.
     var choosing by rememberSaveable { mutableStateOf(false) }
     var naming by rememberSaveable { mutableStateOf<String?>(null) }
-    var pending by rememberSaveable { mutableStateOf(entry.template.takeIf { !isDaily || initial.text.isBlank() }) }
+    // La que nadie eligió, por la nota del día o por un tag, no se mete en un borrador que ya había.
+    var pending by rememberSaveable { mutableStateOf(entry.template.takeIf { !isDaily && entry.tag == null || initial.text.isBlank() }) }
+    // El tag que pidió la que se está poniendo; `null` si se eligió a mano.
+    var asking by rememberSaveable { mutableStateOf<String?>(null) }
     var backToText by remember { mutableStateOf(false) }
     val wrapped = stringResource(R.string.template_wrapped)
     val undo = stringResource(R.string.undo)
     val problemFormat = stringResource(R.string.template_problem)
     val goneFormat = stringResource(R.string.template_gone)
+    val tagGoneFormat = stringResource(R.string.template_gone_tag)
+    val withoutTags = stringResource(R.string.template_without_tag)
 
-    fun template(name: String): String? =
-        NoteTemplate.list(tags, settings.templatesFolder).firstOrNull { it.name == name }?.let { tags.note(it.id)?.text }
+    fun template(name: String): String? = NoteTemplate.find(tags, settings.templatesFolder, name)?.let { tags.note(it.id)?.text }
+
+    /** El tag de una nota que empieza con esta plantilla: el que la pidió o, elegida a mano, el único que la pide. */
+    fun tagsFor(name: String): List<String> = if (isDaily) emptyList() else listOfNotNull(asking ?: tags.tagsAskingFor(name).singleOrNull())
 
     fun fillTemplate(name: String, title: String?) {
         val source = template(name) ?: return
         val before = Triple(field, noteName, applied)
         val base = own()
-        val filled = NoteTemplate.fill(source, title.orEmpty(), ZonedDateTime.now(), base.text)
+        val brings = tagsFor(name)
+        val filled = NoteTemplate.fill(source, title.orEmpty(), ZonedDateTime.now(), base.text, brings)
         // La del día ya tiene su lugar.
         noteName = if (isDaily) base.name else title ?: base.name
         applied = CaptureTemplate(base, Writing(filled.text, noteName))
@@ -356,6 +366,7 @@ private fun CaptureScreen(
                 val written = filled.problems.distinct().joinToString(" ")
                 snackbar.showSnackbar(problemFormat.format(written), duration = SnackbarDuration.Long)
             }
+            if (filled.withoutTags) snackbar.showSnackbar(withoutTags.format(brings.joinToString(" ") { "#$it" }), duration = SnackbarDuration.Long)
             if (base.text.isBlank() || field.text != filled.text) return@launch
             // Si se sigue escribiendo, deshacer se llevaría lo nuevo: el aviso se va.
             val typing = launch {
@@ -375,7 +386,13 @@ private fun CaptureScreen(
     fun useTemplate(name: String) {
         val source = template(name)
         when {
-            source == null -> scope.launch { snackbar.showSnackbar(goneFormat.format(name)) }
+            source == null -> {
+                val tag = asking
+                backToText = true
+                scope.launch {
+                    snackbar.showSnackbar(if (tag == null) goneFormat.format(name) else tagGoneFormat.format(tag, name), duration = SnackbarDuration.Long)
+                }
+            }
             isDaily -> fillTemplate(name, noteName?.let(DailyNote::title))
             NoteTemplate.asksTitle(source) -> naming = name
             else -> fillTemplate(name, null)
@@ -387,6 +404,7 @@ private fun CaptureScreen(
         LaunchedEffect(search.index, search.reading) {
             if (search.index == null || search.reading && template(name) == null) return@LaunchedEffect
             pending = null
+            asking = entry.tag
             useTemplate(name)
         }
     }
@@ -397,6 +415,7 @@ private fun CaptureScreen(
             folder = settings.templatesFolder,
             onPick = {
                 choosing = false
+                asking = null
                 useTemplate(it)
             },
             onDismiss = {

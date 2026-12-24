@@ -106,6 +106,12 @@ class VaultIndex private constructor(
      */
     fun knownTag(name: String): String? = tagsByKey[graph.resolve(TagName.key(name))]?.name
 
+    /** La plantilla que pide la página de [tag], también por un alias suyo; `null` si no pide ninguna. */
+    fun templateOf(tag: String): String? = graph.pages[graph.resolve(TagName.key(tag))]?.template
+
+    /** Los tags que piden [template], en orden. */
+    fun tagsAskingFor(template: String): List<String> = graph.askingFor(template).sortedWith(TagName.byteOrder)
+
     /** Un tag para personalizarlo; por un alias, el suyo. */
     class TagDetails(
         /** Como se escribe, y como se llamaría su página si no tiene. */

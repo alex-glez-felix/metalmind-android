@@ -23,17 +23,31 @@ object NoteTemplate {
         return folder.takeIf { it.split('/').none { part -> part.isBlank() || part.startsWith('.') } }
     }
 
+    /**
+     * El nombre que pide la página de un tag, si es una ruta de la carpeta sin
+     * `.md` (`trabajo/semanal`); `null` si no (`../x`, `/x`, una oculta).
+     */
+    fun name(text: String): String? =
+        text.takeIf { it.trim() == it && '\u0000' !in it && it.split('/').none { part -> part.isEmpty() || part.startsWith('.') } }
+
     /** Las de [folder] y sus subcarpetas, en orden de bytes como en el escritorio. */
     fun list(index: VaultIndex, folder: String): List<TemplateItem> =
         index.notes(NoteSource.InFolder(folder))
             .map { TemplateItem(it.id, it.path.removePrefix("$folder/").dropLast(NoteName.EXTENSION.length)) }
             .sortedWith(compareBy(TagName.byteOrder) { it.name })
 
+    /** La que se llama [name]; una `é` de un carácter o de dos es la misma. */
+    fun find(index: VaultIndex, folder: String, name: String): TemplateItem? {
+        val wanted = TagName.nfc(name)
+        return list(index, folder).firstOrNull { TagName.nfc(it.name) == wanted }
+    }
+
     /**
-     * La plantilla ya llena: el texto, dónde empieza a escribirse y las
-     * variables mal escritas, que se quedan tal cual.
+     * La plantilla ya llena: el texto, dónde empieza a escribirse, las
+     * variables mal escritas, que se quedan tal cual, y si no se le pudieron
+     * poner los tags.
      */
-    data class Filled(val text: String, val cursor: Int, val problems: List<String>)
+    data class Filled(val text: String, val cursor: Int, val problems: List<String>, val withoutTags: Boolean = false)
 
     /** Si usa `{{title}}`: entonces hay que preguntar el nombre de la nota. */
     fun asksTitle(template: String): Boolean {
@@ -45,14 +59,16 @@ object NoteTemplate {
     /**
      * Llena [template] y pone [written], lo que ya había en la captura, donde
      * quedaría el cursor, como `metalmind add --template`: nada de lo escrito se
-     * pierde.
+     * pierde. [tags] van a su `tags:`, tras los que ya tenga.
      */
-    fun fill(template: String, title: String, now: ZonedDateTime, written: String = ""): Filled {
+    fun fill(template: String, title: String, now: ZonedDateTime, written: String = "", tags: List<String> = emptyList()): Filled {
         // El campo de texto usa `\n`; un BOM sería un carácter invisible al principio.
-        val (text, problems) = expand(template.removePrefix("\uFEFF").replace("\r\n", "\n")) { value(it, title, now) }
+        val (plain, problems) = expand(template.removePrefix("\uFEFF").replace("\r\n", "\n")) { value(it, title, now) }
+        val tagged = TagsField.with(plain, tags)
+        val text = tagged ?: plain
         val cursor = firstGap(text)
         val body = written.trimEnd('\n', '\r')
-        if (body.isBlank()) return Filled(text, cursor, problems)
+        if (body.isBlank()) return Filled(text, cursor, problems, tagged == null)
         val before = text.substring(0, cursor)
         var after = text.substring(cursor)
         var lead = ""
@@ -63,7 +79,7 @@ object NoteTemplate {
         }
         val end = before.length + lead.length + body.length
         val whole = (before + lead + body + "\n" + after).trimEnd('\n') + "\n"
-        return Filled(whole, end, problems)
+        return Filled(whole, end, problems, tagged == null)
     }
 
     /**

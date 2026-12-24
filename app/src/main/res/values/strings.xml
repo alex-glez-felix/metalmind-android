@@ -176,6 +176,12 @@
     <string name="template_choose">Elegir plantilla</string>
     <string name="templates_empty">No hay plantillas. Son notas .md en la carpeta %1$s/ del vault, con {{title}}, {{date}} y {{time}} donde vayan el nombre, la fecha y la hora. Puedes cambiar la carpeta en Ajustes.</string>
     <string name="template_gone">Ya no está la plantilla «%1$s».</string>
+    <string name="template_gone_tag">#%1$s pide la plantilla «%2$s», que no está.</string>
+    <string name="template_without_tag">No se pudo poner %1$s: el principio de la plantilla (entre las rayas ---) está escrito de una forma que no se puede cambiar.</string>
+    <plurals name="template_asked_by">
+        <item quantity="one">La pide %1$s</item>
+        <item quantity="other">La piden %1$s</item>
+    </plurals>
     <string name="template_wrapped">Lo que habías escrito quedó dentro de la plantilla.</string>
     <string name="template_problem">La plantilla tiene algo que no es una variable y quedó tal cual: %1$s</string>
     <string name="undo">Deshacer</string>
@@ -340,6 +346,7 @@
     <string name="tag_parents_add">Agregar un tag</string>
     <string name="tag_parent_itself">Un tag no puede ir dentro de sí mismo.</string>
     <string name="tag_loop">Da la vuelta: %1$s. Se puede guardar, pero en el panel se repetirán.</string>
+    <string name="tag_template_explain">El + en la lista de #%1$s empieza la nota con ella y con el tag puesto.</string>
     <string name="tag_add">Agregar</string>
     <string name="tag_remove">Quitar %1$s</string>
     <!-- Casillas -->
