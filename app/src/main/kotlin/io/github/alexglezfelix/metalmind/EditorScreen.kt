@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -242,6 +243,12 @@ fun EditorScreen(
                     },
                     title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     actions = {
+                        IconButton(onClick = session.field::undo, enabled = session.field.canUndo) {
+                            Icon(painterResource(R.drawable.ic_undo), contentDescription = stringResource(R.string.undo))
+                        }
+                        IconButton(onClick = session.field::redo, enabled = session.field.canRedo) {
+                            Icon(painterResource(R.drawable.ic_redo), contentDescription = stringResource(R.string.redo))
+                        }
                         IconButton(onClick = { save() }, enabled = session.dirty && !session.saving) {
                             Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.save))
                         }

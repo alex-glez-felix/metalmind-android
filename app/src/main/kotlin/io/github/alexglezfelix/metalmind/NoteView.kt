@@ -64,6 +64,7 @@ import io.github.alexglezfelix.metalmind.core.TagScanner
 import io.github.alexglezfelix.metalmind.core.TagSuggestion
 import io.github.alexglezfelix.metalmind.core.VaultIndex
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -138,6 +139,18 @@ fun NoteScreen(
             editor.open(context, uri, cursor)?.let { snackbar.showSnackbar(it, duration = SnackbarDuration.Long) }
         }
     }
+    // Al dejar el editor, el renglón donde se estaba. El índice tarda un poco en
+    // traer lo guardado, y entonces puede ser otro bloque.
+    var returnTo by remember(note?.id) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(returnTo, document) {
+        val line = returnTo ?: return@LaunchedEffect
+        if (document != null) list.showLine(line, document, places, pieces.size)
+    }
+    LaunchedEffect(returnTo) {
+        if (returnTo == null) return@LaunchedEffect
+        delay(RETURN_MS)
+        returnTo = null
+    }
     fun startAppending(state: AppendState) {
         state.open = true
         state.asked = true
@@ -165,7 +178,10 @@ fun NoteScreen(
             index = vault.index ?: VaultIndex.EMPTY,
             snackbar = snackbar,
             onSaved = vault::refresh,
-            onClose = editor::close,
+            onClose = {
+                returnTo = session.field.cursorLine
+                editor.close()
+            },
             modifier = modifier,
         )
         return
@@ -204,7 +220,10 @@ fun NoteScreen(
         floatingActionButton = {
             if (note != null && document != null && append?.open != true) {
                 EditButtons(
-                    onEdit = { edit { 0 } },
+                    onEdit = {
+                        val line = list.firstLine(document, places, pieces.size)
+                        edit { text -> lineStart(text, line) }
+                    },
                     onAppend = { if (append != null) startAppending(append) else explaining = true },
                 )
             }
@@ -253,6 +272,37 @@ fun NoteScreen(
         }
     }
 }
+
+/** El renglón de la nota que está arriba en la pantalla. [places] es dónde empieza cada bloque en la lista. */
+private fun LazyListState.firstLine(document: NoteDocument, places: List<Int>, pieces: Int): Int {
+    val item = firstVisibleItemIndex
+    val block = places.indexOfLast { it <= item }
+    if (block < 0) return document.line(0, 0f)
+    val size = layoutInfo.visibleItemsInfo.firstOrNull { it.index == item }?.size ?: 0
+    val inside = if (size > 0) firstVisibleItemScrollOffset.toFloat() / size else 0f
+    val end = places.getOrElse(block + 1) { pieces + 1 }
+    return document.line(block, (item - places[block] + inside) / (end - places[block]))
+}
+
+/** Deja arriba el renglón [line], o tan arriba como dé la nota. */
+private suspend fun LazyListState.showLine(line: Int, document: NoteDocument, places: List<Int>, pieces: Int) {
+    if (places.isEmpty()) return
+    val (block, fraction) = document.place(line)
+    val end = places.getOrElse(block + 1) { pieces + 1 }
+    val at = places[block] + fraction * (end - places[block])
+    val item = at.toInt().coerceAtMost(end - 1)
+    scrollToItem(item)
+    val size = layoutInfo.visibleItemsInfo.firstOrNull { it.index == item }?.size ?: return
+    scrollToItem(item, ((at - item) * size).toInt())
+}
+
+private fun lineStart(text: String, line: Int): Int {
+    var at = 0
+    repeat(line) { at = text.indexOf('\n', at).let { if (it < 0) return text.length else it + 1 } }
+    return at
+}
+
+private const val RETURN_MS = 3_000L
 
 /** Lo que se puede pedir al abrir una nota: editarla desde el final, o agregarle algo. */
 enum class NoteStart { Edit, Append }

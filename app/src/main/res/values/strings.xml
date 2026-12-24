@@ -179,6 +179,7 @@
     <string name="template_wrapped">Lo que habías escrito quedó dentro de la plantilla.</string>
     <string name="template_problem">La plantilla tiene algo que no es una variable y quedó tal cual: %1$s</string>
     <string name="undo">Deshacer</string>
+    <string name="redo">Rehacer</string>
     <string name="note_name">Nombre de la nota</string>
     <string name="use_template">Empezar</string>
     <string name="name_hidden">No puede empezar con un punto.</string>

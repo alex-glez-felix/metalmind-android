@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -30,7 +31,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.doOnLayout
 import io.github.alexglezfelix.metalmind.core.LocalEdit
+import io.github.alexglezfelix.metalmind.core.EditHistory
 import io.github.alexglezfelix.metalmind.core.LinkSuggestion
 import io.github.alexglezfelix.metalmind.core.LocalEdits
 import io.github.alexglezfelix.metalmind.core.TagSuggestion
@@ -56,6 +59,13 @@ class EditorState(text: String, cursor: Int) {
     var changes by mutableIntStateOf(0)
         private set
 
+    /** Lo que se puede deshacer dura mientras la nota siga abierta. */
+    internal val history = EditHistory()
+    var canUndo by mutableStateOf(false)
+        private set
+    var canRedo by mutableStateOf(false)
+        private set
+
     private var view: EditText? = null
     private var kept = text
     private var keptCursor = cursor
@@ -63,6 +73,26 @@ class EditorState(text: String, cursor: Int) {
     /** Una copia de lo escrito. */
     val text: String get() = view?.text?.toString() ?: kept
     val cursor: Int get() = view?.selectionEnd ?: keptCursor
+
+    /** En qué renglón está el cursor, desde cero. */
+    val cursorLine: Int get() = text.let { all -> (0 until cursor.coerceAtMost(all.length)).count { all[it] == '\n' } }
+
+    fun undo() = replay(history.undo())
+
+    fun redo() = replay(history.redo())
+
+    private fun replay(edits: List<LocalEdit>) {
+        val field = view ?: return
+        replaying = true
+        for (change in edits) field.apply(change)
+        replaying = false
+        historyChanged()
+    }
+
+    internal fun historyChanged() {
+        canUndo = history.canUndo
+        canRedo = history.canRedo
+    }
 
     fun format(format: Format) = edit { field -> LocalEdits.format(field.text, field.selectionStart, field.selectionEnd, format::apply) }
 
@@ -87,6 +117,9 @@ class EditorState(text: String, cursor: Int) {
         silent = true
         old.replace(head, old.length - tail, text, head, text.length - tail)
         silent = false
+        // Deshacer a través de lo que llegó de fuera lo quitaría.
+        history.clear()
+        historyChanged()
         selectionChanged(field)
     }
 
@@ -101,6 +134,9 @@ class EditorState(text: String, cursor: Int) {
     /** Un cambio que no escribió la persona. */
     internal var silent = false
 
+    /** Deshaciendo o rehaciendo: ya está en la historia. */
+    internal var replaying = false
+
     private fun edit(change: (EditText) -> LocalEdit?) {
         val field = view ?: return
         change(field)?.let { field.apply(it) }
@@ -111,6 +147,12 @@ class EditorState(text: String, cursor: Int) {
         field.setSelection(keptCursor.coerceIn(0, field.length()))
         view = field
         kept = ""
+        // El renglón del cursor arriba, por donde se leía; al final de la nota, hasta donde dé.
+        field.doOnLayout {
+            val layout = field.layout ?: return@doOnLayout
+            val room = layout.height - (field.height - field.compoundPaddingTop - field.compoundPaddingBottom)
+            field.scrollTo(0, layout.getLineTop(layout.getLineForOffset(field.selectionEnd)).coerceIn(0, maxOf(0, room)))
+        }
     }
 
     internal fun detach() {
@@ -234,7 +276,22 @@ internal class NoteEditText(context: Context, private val state: EditorState) : 
         if (ready && state != null) state.selectionChanged(this)
     }
 
+    /** El menú del texto y los atajos: con la historia de la app, que sabe de listas y de mezclas. */
+    override fun onTextContextMenuItem(id: Int): Boolean = when (id) {
+        android.R.id.undo -> true.also { state.undo() }
+        android.R.id.redo -> true.also { state.redo() }
+        else -> super.onTextContextMenuItem(id)
+    }
+
     override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_Z && event.isCtrlPressed) {
+            if (event.isShiftPressed) state.redo() else state.undo()
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_Y && event.isCtrlPressed) {
+            state.redo()
+            return true
+        }
         val format = Format.forShortcut(androidx.compose.ui.input.key.KeyEvent(event))
         return when {
             format != null -> true.also { state.format(format) }
@@ -246,17 +303,22 @@ internal class NoteEditText(context: Context, private val state: EditorState) : 
     /** Sigue la lista cuando lo que se escribió es solo un salto de línea, y avisa de cada cambio. */
     private inner class Enter : TextWatcher {
         private var composing = false
+        private var removed = ""
         private var broke = -1
         private var continuing = false
 
         override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
             val from = BaseInputConnection.getComposingSpanStart(text)
             composing = from in 0..start
+            removed = if (state.silent || state.replaying) "" else s.substring(start, start + count)
         }
 
         override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
             broke = -1
-            if (continuing || state.silent || count == 0) return
+            if (state.silent || state.replaying) return
+            state.history.edited(start, removed, s.substring(start, start + count), SystemClock.uptimeMillis(), joined = continuing)
+            state.historyChanged()
+            if (continuing || count == 0) return
             val end = start + count
             if (s[end - 1] != '\n') return
             // Una palabra con su salto solo vale si el teclado la tenía a medias; si no, se pegó.
