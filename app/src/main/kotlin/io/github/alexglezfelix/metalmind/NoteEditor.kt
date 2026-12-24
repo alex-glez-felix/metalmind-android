@@ -15,24 +15,34 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.alexglezfelix.metalmind.core.NoteDraft
 import io.github.alexglezfelix.metalmind.core.NoteEditing
 import java.io.IOException
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Si la nota abierta se está editando, y con qué. */
 @Stable
 class NoteEditorState {
-    var session by mutableStateOf<EditorSession?>(null)
-        private set
+    private var held by mutableStateOf<EditorSession?>(null)
+
+    /** La nota abierta; `null` también si se la llevó otra pantalla, que la abrió después. */
+    val session: EditorSession? get() = held?.takeIf { it.owner === this }
+
+    /** Si se la llevó otra pantalla. */
+    internal val taken: Boolean get() = held != null && session == null
 
     /** Lo que tarda una nota larga en llegar al campo. */
     var opening by mutableStateOf(false)
@@ -42,6 +52,8 @@ class NoteEditorState {
     /** Abre [uri] con el cursor en [cursor]; si ya tenía algo escrito, donde se dejó. Devuelve por qué no se pudo. */
     suspend fun open(context: Context, uri: String, cursor: (String) -> Int): String? {
         if (session != null || opening) return null
+        // Abierta en otra pantalla, o sin haber podido guardarla en ningún lado: sigue tal cual.
+        Editing.session(uri)?.let { return take(it) }
         opening = true
         try {
             val editing = Editing.get(context)
@@ -51,8 +63,11 @@ class NoteEditorState {
                 is NoteEditing.Opened.Draft -> {
                     val draft = opened.draft
                     val at = if (opened.unsaved) draft.cursor else cursor(draft.text)
-                    session = EditorSession(editing, NoteDraft(draft.note, draft.base, draft.text, at, draft.ask), opened.unsaved)
-                    null
+                    take(
+                        // Otra pantalla pudo abrirla mientras tanto.
+                        Editing.session(uri)
+                            ?: EditorSession(editing, NoteDraft(draft.note, draft.base, draft.text, at, draft.ask, draft.version), opened.unsaved),
+                    )
                 }
             }
         } catch (e: IOException) {
@@ -62,8 +77,20 @@ class NoteEditorState {
         }
     }
 
+    private fun take(session: EditorSession): String? {
+        Editing.hold(session)
+        session.owner = this
+        held = session
+        return null
+    }
+
+    /** Deja de enseñarla. */
     fun close() {
-        session = null
+        val session = session
+        held = null
+        if (session == null) return
+        session.owner = null
+        Editing.release(session)
     }
 }
 
@@ -76,7 +103,26 @@ fun rememberNoteEditorState(uri: String?): NoteEditorState {
         if (uri == null || state.looked) return@LaunchedEffect
         state.looked = true
         Editing.lookAgain(context)
-        if (uri in Editing.unsaved.value) state.open(context, uri) { 0 }
+        if (uri in Editing.unsaved.value || Editing.session(uri)?.onlyHere == true) state.open(context, uri) { 0 }
+    }
+    // Tras separar una mezcla con el editor ya cerrado.
+    val wanted by Editing.wanted.collectAsState()
+    LaunchedEffect(state, wanted) {
+        val asked = wanted
+        if (uri == null || asked?.note != uri) return@LaunchedEffect
+        Editing.wanted.value = null
+        state.open(context, uri) { 0 }
+        if (asked.resolve) Editing.resolving.value = uri
+    }
+    val scope = rememberCoroutineScope()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (uri == null || !state.taken) return@LifecycleEventEffect
+        // La otra pantalla pudo dejar algo sin guardar.
+        scope.launch {
+            Editing.lookAgain(context)
+            val live = Editing.session(uri)
+            if (live?.owner == null && (uri in Editing.unsaved.value || live?.onlyHere == true)) state.open(context, uri) { 0 }
+        }
     }
     return state
 }

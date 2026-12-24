@@ -213,6 +213,7 @@ private fun VaultBrowser(
     }
     if (editNotes()) OrphanDrafts(tree, vault, snackbar)
     InterruptedAppends(tree, editNotes(), onChanged = vault::refresh, onOpen = { stack = stack.open(Place.Note(it)) })
+    EditorNotices(tree, snackbar, onChanged = vault::refresh, onOpen = { if ((stack.current as? Place.Note)?.id != it) stack = stack.show(it) })
     fun fromDrawer(to: HomeStack) {
         scrolls.removeState(scrollKey(to))
         stack = to
@@ -306,7 +307,7 @@ private fun VaultBrowser(
             unsaved == null -> startNote(existing, NoteStart.Edit)
             else -> scope.launch {
                 // La nota llegó mientras tanto: lo escrito pasa a ser algo por agregarle.
-                withContext(Dispatchers.IO) { Appending.get(context).keep(Appending.uri(tree, existing), unsaved.text) }
+                withContext(Editing.disk) { Appending.get(context).keep(Appending.uri(tree, existing), unsaved.text) }
                 drafts.save(Writing(""))
                 startNote(existing, NoteStart.Append)
             }

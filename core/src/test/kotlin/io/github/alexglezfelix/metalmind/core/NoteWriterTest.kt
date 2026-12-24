@@ -206,7 +206,10 @@ class NoteWriterTest {
         assertTrue(partial("abXd", "abcd", "abXYZ"))
         assertTrue(partial("abcdE", "abcd", "abcdEF"))
         assertTrue(partial("aXcd", "abcd", "aX"))
-        for (other in listOf("abcd", "abXYZ", "abZd", "abc", "abcdZ", "")) assertTrue(!partial(other, "abcd", "abXYZ"), other)
+        // Creciendo, lo del final va primero: todo lo de antes, y detrás lo nuevo.
+        assertTrue(partial("abcdZ", "abcd", "abXYZ"))
+        assertTrue(partial("abXdZ", "abcd", "abXYZ"))
+        for (other in listOf("abcd", "abXYZ", "abZd", "abc", "abcdQ", "abcdZZ", "")) assertTrue(!partial(other, "abcd", "abXYZ"), other)
     }
 
     @Test
@@ -224,5 +227,56 @@ class NoteWriterTest {
         assertNull(journal.get("content://ñ"))
         journal.remove("content://ñ")
         journal.remove("content://ñ")
+    }
+
+    @Test
+    fun `sin espacio, la nota queda entera, se corte donde se corte`() {
+        val note = "a\nb\nimportante\n"
+        for (edit in listOf(line(note, 0, "un renglón nuevo y mucho más largo que antes"), NoteEdit.Append("agregado"), line(note, 1, "bb"))) {
+            val after = applied(note, edit)
+            for (capacity in note.toByteArray().size until after.toByteArray().size) {
+                clean()
+                val disk = Disk().apply {
+                    text = note
+                    this.capacity = capacity
+                }
+                val writer = writer(disk)
+                val result = assertIs<SaveResult.Unfinished>(writer.save(NOTE, edit), "$capacity")
+                assertEquals(note, disk.text, "con $capacity")
+                assertEquals(Recovery.NotApplied, writer.recover(result.edit))
+                // Y con espacio otra vez, se puede.
+                writer.discard(result.edit)
+                disk.capacity = Int.MAX_VALUE
+                assertEquals(SaveResult.Saved, writer.save(NOTE, edit))
+                assertEquals(after, disk.text)
+            }
+        }
+    }
+
+    @Test
+    fun `olvidar una edición a medias devuelve la nota, y si no se puede no la olvida`() {
+        for ((note, edit) in cases) {
+            var cut = 0
+            while (true) {
+                clean()
+                val disk = Disk { if (it == cut) throw Killed() }.apply { text = note }
+                if (runCatching { writer(disk).save(NOTE, edit) }.exceptionOrNull() !is Killed) break
+                disk.before = {}
+                val left = disk.text
+                val writer = writer(disk)
+                val pending = writer.unresolved().singleOrNull()
+                if (pending != null && left != note && left != applied(note, edit)) {
+                    // El almacenamiento no responde.
+                    disk.before = { throw IOException("no responde") }
+                    assertFailsWith<IOException> { writer.discard(pending) }
+                    assertEquals(1, writer.unresolved().size, "corte $cut")
+                    disk.before = {}
+                    writer.discard(pending)
+                    assertEquals(note, disk.text, "corte $cut")
+                    assertEquals(0, writer.unresolved().size)
+                }
+                cut++
+            }
+        }
     }
 }

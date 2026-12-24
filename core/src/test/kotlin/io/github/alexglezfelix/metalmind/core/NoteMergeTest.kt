@@ -40,10 +40,10 @@ class NoteMergeTest {
 
     @Test
     fun `choca lo que se toca`() {
-        assertEquals(listOf(MergeConflict(listOf("A", "b"), listOf("a", "B"))), merge("a\nb\nc\n", "A\nb\nc\n", "a\nB\nc\n").conflicts)
-        assertEquals(listOf(MergeConflict(listOf("x"), listOf("y"))), merge("a\nb\nc\n", "a\nx\nc\n", "a\ny\nc\n").conflicts)
+        assertEquals(listOf(MergeConflict(listOf("A", "b"), listOf("a", "B"), listOf("a", "b"))), merge("a\nb\nc\n", "A\nb\nc\n", "a\nB\nc\n").conflicts)
+        assertEquals(listOf(MergeConflict(listOf("x"), listOf("y"), listOf("b"))), merge("a\nb\nc\n", "a\nx\nc\n", "a\ny\nc\n").conflicts)
         // Uno borra el renglón que el otro cambió.
-        assertEquals(listOf(MergeConflict(emptyList(), listOf("B"))), merge("a\nb\nc\n", "a\nc\n", "a\nB\nc\n").conflicts)
+        assertEquals(listOf(MergeConflict(emptyList(), listOf("B"), listOf("b"))), merge("a\nb\nc\n", "a\nc\n", "a\nB\nc\n").conflicts)
     }
 
     @Test
@@ -206,6 +206,49 @@ class NoteMergeTest {
             }
         }
         assertTrue(same > 50, "$same")
+    }
+
+    @Test
+    fun `lo mío que ya llegó no se repite`() {
+        // Se guardó, la app murió antes de saberlo, y otro equipo siguió después.
+        assertEquals("a\nmio\nfuera\n", joined("a\n", "a\nmio\n", "a\nmio\nfuera\n"))
+        assertEquals("a\nmio\nfuera\nb\n", joined("a\nb\n", "a\nmio\nb\n", "a\nmio\nfuera\nb\n"))
+        assertEquals("a\nfuera\nmio\nb\n", joined("a\nb\n", "a\nmio\nb\n", "a\nfuera\nmio\nb\n"))
+        // En un renglón cambiado, tampoco: solo choca lo que es distinto.
+        val merged = merge("a\nb\nc\n", "a\nX\nc\n", "a\nX\nfuera\nc\n")
+        assertEquals("a\nX\nfuera\nc\n", String(merged.bytes(merged.conflicts.map { MergeChoice.Both })))
+    }
+
+    @Test
+    fun `agregar al final, con y sin salto en cada lado`() {
+        for (base in listOf("a\n", "a", "")) for (mine in listOf("mio", "mio\n", "mio\nmas")) for (theirs in listOf("fuera", "fuera\n", "\nfuera\n")) {
+            fun append(text: String) = if (base.isEmpty() || base.endsWith('\n')) base + text else "$base\n$text"
+            val result = joined(base, append(mine), append(theirs))
+            val expected = listOf("a", "fuera", "mio", "mas").filter { it != "a" || base.isNotEmpty() }.filter { it != "mas" || "mas" in mine }
+            val lines = result.split('\n').filter { it.isNotEmpty() }
+            // Si lo de fuera dejó un renglón vacío en medio, no se tocan y lo mío queda antes.
+            if (theirs.startsWith('\n')) assertEquals(expected.sorted(), lines.sorted()) else assertEquals(expected, lines, "<$base> <$mine> <$theirs>: <$result>")
+        }
+        // Quitar el salto del final no borra lo que llegó.
+        assertEquals("a\nfuera", joined("a\n", "a", "a\nfuera\n").trimEnd())
+    }
+
+    @Test
+    fun `Las dos en el frontmatter, clave por clave`() {
+        fun both(base: String, mine: String, theirs: String): String {
+            fun note(yaml: String) = "---\n$yaml---\ncuerpo\n"
+            val merged = merge(note(base), note(mine), note(theirs))
+            assertEquals(1, merged.conflicts.size)
+            return String(merged.bytes(listOf(MergeChoice.Both))).removePrefix("---\n").removeSuffix("---\ncuerpo\n")
+        }
+        val base = "title: x\ntags:\n  - a\n# nota\nfecha: hoy\n"
+        assertEquals("title: y\ntags:\n  - a\n  - b\n# nota\nfecha: hoy\n", both(base, base.replace("- a\n", "- a\n  - b\n"), base.replace("title: x", "title: y")))
+        // La misma clave: la de aquí vale, y la otra no se pierde.
+        assertEquals("title: mio\n# title: suyo\ntags:\n  - a\n# nota\nfecha: hoy\n", both(base, base.replace("title: x", "title: mio"), base.replace("title: x", "title: suyo")))
+        // Una quitada aquí y otra allá.
+        assertEquals("tags:\n  - a\n# nota\n", both(base, base.replace("title: x\n", ""), base.replace("fecha: hoy\n", "")))
+        // Lo que no se entiende no deja claves repetidas.
+        assertEquals("  raro\na: 1\n# a: 2\n", both("a: 0\n", "  raro\na: 1\n", "a: 2\n"))
     }
 
     @Test

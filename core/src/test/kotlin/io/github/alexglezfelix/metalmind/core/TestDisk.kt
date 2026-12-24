@@ -29,6 +29,9 @@ internal class Disk(var before: (step: Int) -> Unit = {}) : NoteFiles {
             if (value == null) names.remove(NOTE) else names[NOTE] = Inode(value.toByteArray())
         }
 
+    /** Lo que puede medir la nota: más allá, el almacenamiento está lleno. */
+    var capacity = Int.MAX_VALUE
+
     private fun step() = before(steps++)
 
     override fun read(note: String): ByteArray? {
@@ -48,6 +51,7 @@ internal class Disk(var before: (step: Int) -> Unit = {}) : NoteFiles {
             override fun write(at: Int, bytes: ByteArray) {
                 for ((i, b) in bytes.withIndex()) {
                     step()
+                    if (at + i >= capacity) throw IOException("ENOSPC")
                     if (at + i == inode.bytes.size) inode.bytes += b else inode.bytes[at + i] = b
                 }
             }

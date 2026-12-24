@@ -15,15 +15,19 @@ class NoteDraft(
     val cursor: Int,
     /** Se deshizo una mezcla: que la próxima vez pregunte en vez de juntar. */
     val ask: Boolean = false,
+    /** Cuál se leyó o se guardó por última vez; cero si ninguno. Así nadie escribe encima de algo que no vio. La pone [NoteEditing]. */
+    val version: Long = 0,
 ) {
+    fun with(version: Long) = NoteDraft(note, base, text, cursor, ask, version)
+
     /**
      * Esto mismo cuando [saved], lo que decía antes, ya está en la nota: lo que
      * falta es lo que cambió desde entonces.
      */
-    fun after(saved: String) = NoteDraft(note, saved.toByteArray(), text, cursor)
+    fun after(saved: String) = NoteDraft(note, saved.toByteArray(), text, cursor, version = version)
 }
 
-/** Los borradores del editor, uno por nota. */
+/** Los borradores del editor, uno por nota. Solo los cambia [NoteEditing]. */
 interface NoteDrafts {
     fun load(note: String): NoteDraft?
     fun save(draft: NoteDraft)
@@ -40,8 +44,9 @@ class FileNoteDrafts(private val dir: File) : NoteDrafts {
         fun part() = ByteArray(readInt().also { if (it !in 0..size) throw IOException("una parte de $it bytes") }).also(::readFully)
         val cursor = readInt()
         val ask = readBoolean()
+        val version = readLong()
         val base = part()
-        NoteDraft(name, base, String(part()), cursor, ask)
+        NoteDraft(name, base, String(part()), cursor, ask, version)
     }
 
     @Synchronized
@@ -56,6 +61,7 @@ class FileNoteDrafts(private val dir: File) : NoteDrafts {
             out.writeUTF(draft.note)
             out.writeInt(draft.cursor)
             out.writeBoolean(draft.ask)
+            out.writeLong(draft.version)
             for (part in listOf(draft.base, draft.text.toByteArray())) {
                 out.writeInt(part.size)
                 out.write(part)
@@ -89,7 +95,7 @@ class FileNoteDrafts(private val dir: File) : NoteDrafts {
     }
 
     private companion object {
-        const val FORMAT = 1
+        const val FORMAT = 2
         const val SUFFIX = ".borrador"
     }
 }
