@@ -1,5 +1,6 @@
 package io.github.alexglezfelix.metalmind.core
 
+import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -25,18 +26,40 @@ interface Transcriber {
  * Dónde queda el audio de cada nota de voz: en `recordings/` del vault
  * ([AudioRecordings]), antes de transcribir nada.
  */
-fun interface AudioSink {
+interface AudioSink {
+    /** Empieza una grabación. No falla: si no se puede escribir a disco, se graba igual. */
+    fun start(): Recording
+
     /**
-     * Guarda [samples] y devuelve el nombre con el que se enlaza. Bloquea el
-     * hilo que la llama; si falla, lanza la excepción.
+     * Una grabación en curso. Se cierra con [save], [discard] o [keep], una
+     * sola vez. Bloquean el hilo que las llama.
      */
-    fun save(samples: ShortArray): String
+    interface Recording {
+        /**
+         * Escribe a disco lo que se acaba de grabar, para rescatarlo si el
+         * proceso muere. `false` si desde aquí ya no se puede (disco lleno).
+         */
+        fun append(samples: ShortArray, count: Int): Boolean
+
+        /**
+         * Guarda [samples], la grabación entera, y devuelve el nombre con el que
+         * se enlaza; si falla, lanza la excepción.
+         */
+        fun save(samples: ShortArray): String
+
+        /** La tira: no queda nada. */
+        fun discard()
+
+        /** El micrófono falló: lo escrito se rescata después. `false` si no había nada. */
+        fun keep(): Boolean
+    }
 }
 
 sealed interface VoiceState {
     data object Idle : VoiceState
 
-    data class Recording(val seconds: Int, val level: Float, val paused: Boolean) : VoiceState
+    /** [backedUp]: si lo que se graba se está escribiendo también a disco. */
+    data class Recording(val seconds: Int, val level: Float, val paused: Boolean, val backedUp: Boolean = true) : VoiceState
 
     /** Se dejó de grabar y el audio se está escribiendo en el vault. */
     data object Saving : VoiceState
@@ -152,23 +175,34 @@ class VoiceSession(
     }
 
     private fun run(rec: VoiceRecorder): VoiceState {
-        val samples = rec.record { count, level ->
-            // update: pause() puede estar cambiando el estado desde el hilo de la UI.
-            _state.update {
-                if (it is VoiceState.Recording && !it.paused) {
-                    it.copy(seconds = count / VoiceRecorder.SAMPLE_RATE, level = level)
-                } else {
-                    it
+        val recording = sink.start()
+        var backedUp = true
+        val samples = try {
+            rec.record(onSamples = { buffer, count -> backedUp = recording.append(buffer, count) }) { count, level ->
+                // update: pause() puede estar cambiando el estado desde el hilo de la UI.
+                _state.update {
+                    if (it is VoiceState.Recording && !it.paused) {
+                        it.copy(seconds = count / VoiceRecorder.SAMPLE_RATE, level = level, backedUp = backedUp)
+                    } else {
+                        it
+                    }
                 }
             }
-        } ?: return VoiceState.Idle
-        // Se salió antes de la primera lectura: no hay audio que guardar.
-        if (leaving && samples.isEmpty()) return VoiceState.Idle
+        } catch (e: Exception) {
+            if (!recording.keep()) throw e
+            val message = e.message ?: e.javaClass.simpleName
+            throw IOException("$message. Lo grabado pasará a ${AudioRecordings.FOLDER}/ al volver a abrir la app", e)
+        }
+        // Se descartó, o se detuvo antes de la primera lectura: no hay audio que guardar.
+        if (samples == null || samples.isEmpty()) {
+            recording.discard()
+            return VoiceState.Idle
+        }
         // Primero el audio, siempre: es la fuente de verdad. Ni el silencio,
         // ni whisper apagado, ni un fallo al transcribir lo pierden.
         _state.value = VoiceState.Saving
         val (saved, error) = try {
-            sink.save(samples) to null
+            recording.save(samples) to null
         } catch (e: Exception) {
             null to (e.message ?: e.javaClass.simpleName)
         }

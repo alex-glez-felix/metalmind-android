@@ -43,11 +43,15 @@ class VoiceRecorder(private val source: PcmSource, maxSeconds: Int = MAX_SECONDS
     }
 
     /**
-     * Graba y devuelve las muestras, o `null` si se canceló. [onChunk] recibe,
-     * tras cada lectura, las muestras grabadas hasta ahora y el nivel (0–1) del
-     * último trozo.
+     * Graba y devuelve las muestras, o `null` si se canceló. Tras cada lectura,
+     * [onSamples] recibe lo que se acaba de grabar (las primeras `count` de un
+     * búfer que se reutiliza), y después [onChunk], las muestras grabadas hasta
+     * ahora y el nivel (0–1) del último trozo.
      */
-    fun record(onChunk: (samples: Int, level: Float) -> Unit = { _, _ -> }): ShortArray? {
+    fun record(
+        onSamples: (buffer: ShortArray, count: Int) -> Unit = { _, _ -> },
+        onChunk: (samples: Int, level: Float) -> Unit = { _, _ -> },
+    ): ShortArray? {
         var out = ShortArray(SAMPLE_RATE * 10)
         var size = 0
         val buffer = ShortArray(SAMPLE_RATE / 10)
@@ -74,6 +78,7 @@ class VoiceRecorder(private val source: PcmSource, maxSeconds: Int = MAX_SECONDS
                 if (size + take > out.size) out = out.copyOf(maxOf(out.size * 2, size + take))
                 buffer.copyInto(out, size, 0, take)
                 size += take
+                onSamples(buffer, take)
                 onChunk(size, Pcm.level(buffer, take))
             }
         } finally {

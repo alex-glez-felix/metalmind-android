@@ -19,6 +19,14 @@ object Panes {
      */
     fun two(widthDp: Int, heightDp: Int): Boolean = widthDp >= 600 && heightDp >= 480
 
+    /**
+     * Si el botón de guardar va en la barra de abajo en vez de flotar. Flota
+     * sobre esa barra, y con el teléfono acostado y el teclado abierto queda tan
+     * poco alto ([heightDp], sin el teclado) que taparía los botones de arriba:
+     * las dos barras, las sugerencias y el botón con sus márgenes piden 280 dp.
+     */
+    fun saveInToolbar(heightDp: Float): Boolean = heightDp < 280
+
     /** El ancho de la lista: dos quintos de la ventana, sin que quede ni angosta ni enorme. */
     fun listWidthDp(widthDp: Int): Int = (widthDp * 2 / 5).coerceIn(280, 420)
 

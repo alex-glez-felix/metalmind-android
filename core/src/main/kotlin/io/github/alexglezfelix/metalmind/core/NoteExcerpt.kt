@@ -19,24 +19,34 @@ object NoteExcerpt {
         val out = StringBuilder()
         var first = true
         var inList = false
-        for (line in NoteMarkdown.parse(head(text)).lines()) {
-            val content = line.text.replace(SPACES, " ").trim()
-            if (content.isEmpty()) continue
-            val repeatsTitle = first && words(content) == words(TagName.nfc(title))
+        for (line in lines(text, READ_CHARS)) {
+            val repeatsTitle = first && words(line.text) == words(TagName.nfc(title))
             first = false
             if (repeatsTitle) continue
             if (out.isNotEmpty()) out.append(if (line.item && inList) " · " else " ")
-            out.append(content)
+            out.append(line.text)
             inList = line.item
             if (out.length > MAX_CHARS) break
         }
         return cut(out.toString())
     }
 
+    /** Una línea de la nota como se lee; [item], si es un elemento de lista. */
+    internal class Line(val text: String, val item: Boolean)
+
+    /**
+     * Las líneas con algo que leer entre los primeros [limit] caracteres del
+     * cuerpo de [text], sin frontmatter ni marcas de markdown.
+     */
+    internal fun lines(text: String, limit: Int): Sequence<Line> =
+        NoteMarkdown.parse(head(text, limit)).lines()
+            .map { Line(it.text.replace(SPACES, " ").trim(), it.item) }
+            .filter { it.text.isNotEmpty() }
+
     /** El frontmatter y el principio del cuerpo, sin partir una línea si se puede. */
-    private fun head(text: String): String {
+    private fun head(text: String, chars: Int): String {
         val body = Frontmatter.bodyStart(text)
-        val limit = body + READ_CHARS
+        val limit = body + chars
         if (text.length <= limit) return text
         val newline = text.lastIndexOf('\n', limit)
         return text.substring(0, if (newline > body) newline else whole(text, limit))

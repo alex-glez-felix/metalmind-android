@@ -126,6 +126,7 @@ private fun VaultBrowser(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     LeaveNotices(snackbar)
+    RescueRecordings(tree)
 
     // Cada lista y cada nota recuerda por dónde iba mientras se pueda volver a ella.
     val scrolls = rememberSaveableStateHolder()
@@ -365,7 +366,7 @@ private fun BrowsedNote(
     )
 }
 
-/** Dónde quedó el audio si se salió de la captura grabando: se avisa en lo primero que se vea. */
+/** Dónde quedó el audio si se salió de la captura grabando, o si la app se cerró a mitad: se avisa en lo primero que se vea. */
 @Composable
 private fun LeaveNotices(snackbar: SnackbarHostState) {
     val context = LocalContext.current

@@ -112,6 +112,70 @@ class NoteSearchTest {
         assert(hit.snippet.length <= 162) { "${hit.snippet.length}" }
     }
 
+    /** El fragmento de [text] al buscar [query], con lo resaltado entre `«»`. */
+    private fun marked(text: String, query: String): String {
+        val hit = index("nota.md" to text).search(query).single()
+        val out = StringBuilder(hit.snippet)
+        for (range in hit.highlights.reversed()) out.insert(range.last + 1, "»").insert(range.first, "«")
+        return out.toString()
+    }
+
+    @Test
+    fun `el fragmento no lleva marcas de markdown y lo buscado sigue resaltado`() {
+        assertEquals("Falta «tierra» y un riego", marked("Falta **tierra** y un *riego*", "tierra"))
+        assertEquals("Falta «tierra» y un «riego»", marked("> - [ ] Falta **tierra** y un ==riego==", "riego tierra"))
+        assertEquals("Ver la «casa» y el «mapa»", marked("Ver [[proyectos/x|la casa]] y [el mapa](https://ejemplo.org)", "casa mapa"))
+        assertEquals("usa «git» log", marked("usa `git log`", "git"))
+        assertEquals("País «Capital»", marked("| País | Capital |\n|---|---|\n| Perú | Lima |", "capital"))
+    }
+
+    @Test
+    fun `en tablas alineadas, callouts y listas anidadas tampoco hay marcas`() {
+        val note = """
+            > [!tip] Riego **suave**
+            > cada dos días
+
+            | Planta | Agua |
+            |:--|--:|
+            | *Menta* | `2 l` |
+
+            - uno
+              - [x] dos **hojas**
+
+            Área $\pi r^2$ de la maceta
+        """.trimIndent()
+        assertEquals("Riego «suave»", marked(note, "suave"))
+        assertEquals("«Menta» 2 l", marked(note, "menta"))
+        assertEquals("dos «hojas»", marked(note, "hojas"))
+        // Una fórmula es su LaTeX, como en los fragmentos de Inicio.
+        assertEquals("Área $\\pi r^2$ de la «maceta»", marked(note, "maceta"))
+    }
+
+    @Test
+    fun `en un bloque de código nada es una marca`() {
+        assertEquals("def f(*«args», **kw):", marked("Uno\n```py\ndef f(*args, **kw):\n```", "args"))
+    }
+
+    @Test
+    fun `si lo buscado no se lee, la línea va tal cual con la coincidencia resaltada`() {
+        assertEquals("ver [el mapa](https://«ejemplo».org)", marked("intro\n- ver [el mapa](https://ejemplo.org)", "ejemplo"))
+        assertEquals("texto %% «oculto» %%", marked("texto %% oculto %%", "oculto"))
+        assertEquals("a «**»b«**»", marked("- a **b**", "**"))
+    }
+
+    @Test
+    fun `lejos en una nota enorme tampoco lleva marcas`() {
+        val text = "relleno **x**\n".repeat(20_000) + "- la **aguja** en [el pajar](https://ejemplo.org)"
+        assertEquals("la «aguja» en el pajar", marked(text, "aguja"))
+    }
+
+    @Test
+    fun `sin palabras, el fragmento tampoco lleva marcas`() {
+        val hit = index("a.md" to "---\nx: 1\n---\n---\n\n**Plan** de [[obra]] #casa").search("#casa").single()
+        assertEquals("Plan de obra #casa", hit.snippet)
+        assertEquals(emptyList(), hit.highlights)
+    }
+
     @Test
     fun `el plegado conserva el largo`() {
         val text = "Ñandú ÉPICO 😀 straße"
