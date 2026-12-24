@@ -62,8 +62,7 @@ object Formatting {
      * Pone o quita [block] en las líneas de la selección. Si todas (sin contar
      * las vacías) ya lo tienen, lo quita; si no, se lo pone a todas, y una
      * lista pasa a checkbox o al revés sin duplicar el guion. Con el cursor al
-     * final de un elemento que ya lo tiene, empieza otro debajo: en el
-     * teléfono la tecla de acción guarda, y así se escribe una lista sin Enter.
+     * final de un elemento que ya lo tiene, empieza otro debajo, como Enter.
      * Tocar otra vez en ese elemento nuevo, vacío, lo borra con su salto.
      */
     fun block(text: String, start: Int, end: Int, block: Block): Formatted {
@@ -102,7 +101,7 @@ object Formatting {
     }
 
     /**
-     * Lo que hace Enter en una lista (con teclado físico): si [cursor] quedó
+     * Lo que hace Enter en una lista: si [cursor] quedó
      * justo tras un salto de línea que sigue a un elemento, el nuevo renglón
      * empieza con la misma marca (`-`, `*` o `+`; un checkbox, sin marcar); si el elemento
      * estaba vacío (y no queda nada tras el cursor), se quita su marca y el
@@ -125,14 +124,18 @@ object Formatting {
      * [newline] si de [old] (con la selección de [start] a [end]) a [new] (con
      * el cursor en [cursor]) solo se escribió un salto de línea en lugar de la
      * selección, como hace Enter; `null` si fue cualquier otra cosa (pegar,
-     * borrar, el teclado en pantalla corrigiendo una palabra).
+     * borrar). [composing] es donde empieza la palabra que el teclado en
+     * pantalla tiene a medias, si hay una: con Enter la puede corregir y
+     * escribir el salto en un solo cambio.
      */
-    fun typedNewline(old: String, start: Int, end: Int, new: String, cursor: Int): Formatted? {
-        val typed = start in 0..end && end <= old.length &&
-            cursor == start + 1 &&
-            new.length == old.length - (end - start) + 1 &&
-            new[start] == '\n' &&
-            new.regionMatches(0, old, 0, start) &&
+    fun typedNewline(old: String, start: Int, end: Int, new: String, cursor: Int, composing: Int? = null): Formatted? {
+        if (start !in 0..end || end > old.length) return null
+        val from = composing?.coerceIn(0, start) ?: start
+        val typed = cursor > from &&
+            new.length - cursor == old.length - end &&
+            (cursor == from + 1 || composing != null) &&
+            new.indexOf('\n', from) == cursor - 1 &&
+            new.regionMatches(0, old, 0, from) &&
             new.regionMatches(cursor, old, end, old.length - end)
         return if (typed) newline(new, cursor) else null
     }

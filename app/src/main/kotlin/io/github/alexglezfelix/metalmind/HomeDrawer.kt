@@ -35,10 +35,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.alexglezfelix.metalmind.core.DrawerSection
 import io.github.alexglezfelix.metalmind.core.Folder
 import io.github.alexglezfelix.metalmind.core.FolderRow
 import io.github.alexglezfelix.metalmind.core.FolderTree
@@ -71,6 +77,16 @@ fun HomeDrawer(
         counts = withContext(Dispatchers.Default) { DrawerCounts(index.folders(), index.tags(), index.inboxCount) }
     }
     var open by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val context = LocalContext.current
+    val settings = remember { VaultSettings(context.applicationContext) }
+    var closed by remember { mutableStateOf(settings.closedSections) }
+
+    @Composable
+    fun Section(section: DrawerSection, title: Int) = SectionHeader(stringResource(title), open = section !in closed) {
+        closed = if (section in closed) closed - section else closed + section
+        settings.closedSections = closed
+    }
+
     val source = (current as? Place.Notes)?.source
     val shown = counts
     val folders = remember(shown, open) { shown?.let { FolderTree.rows(it.folders, open.toSet()) }.orEmpty() }
@@ -106,8 +122,8 @@ fun HomeDrawer(
                     onClick = { onSource(all) },
                 ) { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) }
             }
-            if (folders.isNotEmpty()) item { SectionTitle(stringResource(R.string.folders)) }
-            items(folders, key = { "carpeta:${it.folder.path}" }) { row ->
+            if (folders.isNotEmpty()) item { Section(DrawerSection.Folders, R.string.folders) }
+            items(if (DrawerSection.Folders in closed) emptyList() else folders, key = { "carpeta:${it.folder.path}" }) { row ->
                 val target = NoteSource.InFolder(row.folder.path)
                 FolderItem(
                     row,
@@ -117,8 +133,8 @@ fun HomeDrawer(
                 )
             }
             val tags = shown?.tags.orEmpty()
-            if (tags.isNotEmpty()) item { SectionTitle(stringResource(R.string.tags)) }
-            items(tags, key = { "tag:${it.name}" }) { tag ->
+            if (tags.isNotEmpty()) item { Section(DrawerSection.Tags, R.string.tags) }
+            items(if (DrawerSection.Tags in closed) emptyList() else tags, key = { "tag:${it.name}" }) { tag ->
                 val target = NoteSource.Tagged(tag.name)
                 DrawerItem(tag.name, tag.notes, selected = source == target, onClick = { onSource(target) }) {
                     Text("#", style = MaterialTheme.typography.titleMedium)
@@ -129,6 +145,42 @@ fun HomeDrawer(
         DrawerItem(stringResource(R.string.settings), null, selected = false, onClick = onSettings) {
             Icon(Icons.Filled.Settings, contentDescription = null)
         }
+    }
+}
+
+/** El encabezado de una sección, que la pliega entera. TalkBack dice si está plegada y qué hace tocarlo. */
+@Composable
+private fun SectionHeader(title: String, open: Boolean, onToggle: () -> Unit) {
+    val state = stringResource(if (open) R.string.section_open else R.string.section_closed)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp)
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .clickable(
+                onClickLabel = stringResource(if (open) R.string.close_folder else R.string.open_folder, title),
+                role = Role.Button,
+                onClick = onToggle,
+            )
+            .semantics {
+                heading()
+                stateDescription = state
+            }
+            .padding(start = 8.dp, end = 12.dp),
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            if (open) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

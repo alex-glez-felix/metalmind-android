@@ -105,6 +105,8 @@
     <string name="all_notes">Todas las notas</string>
     <string name="folders">Carpetas</string>
     <string name="tags">Tags</string>
+    <string name="section_open">Desplegada</string>
+    <string name="section_closed">Plegada</string>
     <string name="open_folder">Desplegar %1$s</string>
     <string name="close_folder">Plegar %1$s</string>
     <plurals name="notes">
