@@ -6,6 +6,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.alexglezfelix.metalmind.core.Capture
+import io.github.alexglezfelix.metalmind.core.CaptureResult
 import io.github.alexglezfelix.metalmind.core.EditorResult
 import io.github.alexglezfelix.metalmind.core.FileNoteDrafts
 import io.github.alexglezfelix.metalmind.core.Joined
@@ -13,10 +15,12 @@ import io.github.alexglezfelix.metalmind.core.NoteAppender
 import io.github.alexglezfelix.metalmind.core.NoteDraft
 import io.github.alexglezfelix.metalmind.core.NoteEditing
 import io.github.alexglezfelix.metalmind.core.NoteLines
+import io.github.alexglezfelix.metalmind.core.NoteName
 import io.github.alexglezfelix.metalmind.core.NoteWriter
 import io.github.alexglezfelix.metalmind.core.Rewrite
 import java.io.File
 import java.io.IOException
+import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -72,6 +76,71 @@ object Editing {
         unsavedNotes.value = drafts?.notes().orEmpty()
     }
 
+    /**
+     * Lo escrito en [draft] como una nota nueva a su lado, con el mismo nombre y
+     * un número; la de antes, si está, queda como esté. Devuelve cómo se llama.
+     *
+     * @throws IOException si no se pudo; lo escrito sigue donde estaba.
+     */
+    suspend fun saveApart(context: Context, tree: Uri, draft: NoteDraft): String = withContext(NonCancellable + disk) {
+        val path = Appending.path(tree, draft.note)
+        val name = path.substringAfterLast('/').removeSuffix(NoteName.EXTENSION)
+        val result = access {
+            val root = SafNoteFolder(context.contentResolver, tree)
+            val folder = path.substringBeforeLast('/', "").let { if (it.isEmpty()) root else root.subfolder(it) }
+            Capture.save(folder, draft.text, LocalDateTime.now(), name)
+        }
+        when (result) {
+            is CaptureResult.Saved -> result.name
+            is CaptureResult.NameTaken -> throw IOException(context.getString(R.string.error_name_taken, result.stem))
+            CaptureResult.Empty -> throw IOException(context.getString(R.string.merge_empty))
+        }.also {
+            try {
+                get(context).discard(draft.note, draft.version)
+            } catch (_: IOException) {
+                // La nota nueva ya está. La otra sigue anotada, y el borrador con ella.
+            }
+            refreshUnsaved()
+        }
+    }
+
+    /** Lo escrito y sin guardar de [note]. */
+    suspend fun draft(context: Context, note: String): NoteDraft? = withContext(disk) { get(context).draft(note) }
+
+    /**
+     * Olvida lo escrito en [note].
+     *
+     * @throws IOException si la nota estaba a medias y no se pudo devolver.
+     */
+    suspend fun forget(context: Context, note: String) = withContext(NonCancellable + disk) {
+        try {
+            get(context).discard(note)
+        } finally {
+            refreshUnsaved()
+        }
+    }
+
+    /**
+     * Al cambiar de carpeta, la misma nota tiene otra dirección: lo que quedó
+     * sin guardar en ella va a la de [tree], si ahí está ([has], por su id).
+     */
+    suspend fun bring(context: Context, tree: Uri, has: (String) -> Boolean) {
+        val open = sessions.keys.toSet()
+        withContext(NonCancellable + disk) {
+            val editing = get(context)
+            val notes = drafts?.notes().orEmpty() + Appending.writer(context).unresolved().map { it.note } + Appending.unsaved(context)
+            for (note in notes - open) {
+                val id = Appending.elsewhere(tree, note)?.takeIf(has) ?: continue
+                try {
+                    editing.move(note, Appending.uri(tree, id))
+                } catch (_: IOException) {
+                    // Sigue en la de antes.
+                }
+            }
+            refreshUnsaved()
+        }
+    }
+
     /** Al abrir la app: completa los guardados que se cortaron. */
     suspend fun recover(context: Context, tree: Uri) = withContext(NonCancellable + disk) {
         get(context).recover { Appending.id(tree, it) != null }
@@ -89,6 +158,13 @@ object Editing {
 
     internal fun hold(session: EditorSession) {
         sessions[session.note] = session
+    }
+
+    /** Cierra el editor que la enseñe, sin guardar: lo suyo ya se resolvió en otro lado. */
+    internal fun close(session: EditorSession) {
+        session.owner = null
+        tell(session.note, null)
+        release(session)
     }
 
     /** Ya no la enseña nadie. Si solo la pantalla tenía lo escrito, se queda. */
@@ -117,8 +193,13 @@ object Editing {
 
     internal fun told(notice: Notice) = pendingNotices.update { it - notice }
 
-    /** La nota que hay que volver a abrir en el editor. */
-    internal val wanted = MutableStateFlow<String?>(null)
+    /** Una nota que hay que volver a abrir en el editor; con [resolve], para ver en qué choca. */
+    class Wanted(val note: String, val resolve: Boolean)
+
+    internal val wanted = MutableStateFlow<Wanted?>(null)
+
+    /** La nota que, ya abierta, tiene que enseñar en qué choca. */
+    internal val resolving = MutableStateFlow<String?>(null)
 
     /** Deshace una mezcla, con su editor abierto o ya cerrado; lo escrito queda de borrador. */
     internal suspend fun separate(context: Context, joined: Joined): Boolean =
@@ -280,6 +361,11 @@ class EditorSession(private val editing: NoteEditing, draft: NoteDraft, unsaved:
             if (field.text != safe) keepNow()
         }
         done
+    }
+
+    /** Lo de aquí, a una nota aparte. Devuelve cómo se llama. */
+    suspend fun saveApart(context: Context, tree: Uri): String = oneAtATime.withLock {
+        Editing.saveApart(context, tree, draft(field.text)).also { dirty = false }
     }
 
     /**

@@ -108,8 +108,10 @@ fun rememberNoteEditorState(uri: String?): NoteEditorState {
     // Tras separar una mezcla con el editor ya cerrado.
     val wanted by Editing.wanted.collectAsState()
     LaunchedEffect(state, wanted) {
-        if (uri == null || wanted != uri) return@LaunchedEffect
+        val asked = wanted
+        if (uri == null || asked?.note != uri) return@LaunchedEffect
         state.open(context, uri) { 0 }
+        if (asked.resolve) Editing.resolving.value = uri
         // Al final: al cambiar, esto se cancela.
         Editing.wanted.value = null
     }

@@ -163,8 +163,11 @@ Las notas se abren para leer, con el markdown renderizado como en la vista de le
 El **lápiz** de una nota abierta la edita entera, con el markdown a la vista y las mismas sugerencias, listas y formato que la captura. Hace falta encender **Ajustes → Permitir modificar notas**, que viene apagado; si no lo está, el mismo botón lo explica y lleva ahí.
 
 - **Se guarda al salir** de la nota o de la app, y con **✓** (o `Ctrl+S`) sin salir. No a cada tecla: así, si llega un cambio de otro equipo mientras escribes, Syncthing lo entrega limpio y lo junta la app, en vez de dejar una copia en conflicto.
-- **Si la nota cambió por fuera**, se juntan los dos cambios cuando no se tocan, y lo dice; *Separar* devuelve la nota a como llegó y deja lo tuyo sin guardar. Si los dos cambiaron lo mismo, no se escribe nada y lo tuyo queda en borrador.
-- **Lo escrito no se pierde**: vive en la app hasta comprobar que está en el archivo. Una nota con algo así dice *Sin guardar* en las listas, y abrirla vuelve al editor donde estabas. *Descartar cambios*, en el menú, lo olvida.
+- **Si la nota cambió por fuera**, se juntan los dos cambios cuando no se tocan, y lo dice; *Separar* devuelve la nota a como llegó y deja lo tuyo sin guardar, con lo que hayas escrito después. Si los dos cambiaron lo mismo, no se escribe nada: se ven solo esos lugares, con las dos versiones, y eliges una o las dos. También puedes dejarlo para después o guardar lo tuyo en otra nota.
+- **Si la nota se borró** mientras la editabas, no reaparece sola: Inicio enseña lo que tenías escrito y ofrece guardarlo como nota nueva.
+- **Lo escrito no se pierde**: vive en la app hasta comprobar que está en el archivo. Una nota con algo así dice *Sin guardar* en las listas, y abrirla vuelve al editor donde estabas. *Descartar cambios*, en el menú, lo olvida. Si el teléfono no tiene espacio ni para eso, el editor no se cierra y deja copiarlo todo.
+- **La misma nota en dos pantallas** (Inicio y la búsqueda) es un solo editor: la última que la abre se lo lleva, con lo escrito.
+- **Al elegir otra carpeta**, lo que quedó sin guardar sigue a sus notas si también están ahí, por ejemplo al elegir una carpeta de más arriba. De las demás, Inicio avisa una vez y ofrece guardarlo como nota nueva; si vuelves a la carpeta de antes, ahí sigue.
 - **Lo que no tocas queda byte a byte**: saltos de línea, acentos y BOM.
 
 ### Agregar al final de una nota

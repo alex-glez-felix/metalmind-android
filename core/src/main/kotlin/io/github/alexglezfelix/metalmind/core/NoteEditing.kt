@@ -226,6 +226,34 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     private fun replay(from: String, to: String, onto: String): String =
         NoteMerge.merge(NoteLines.typed(from), to, NoteLines.typed(onto)).replayed().text
 
+    /**
+     * La nota [from] ahora es [to]: se eligió otra carpeta, que también la
+     * tiene. Lo que estuviera sin guardar va con ella; si allá ya había algo, se suma.
+     *
+     * @throws IOException si no se pudo; hasta lograrlo, [to] no se abre ni se guarda.
+     */
+    @Synchronized
+    fun move(from: String, to: String) {
+        unmoved -= from
+        unmoved[to] = from
+        bring(from, to)
+        unmoved -= to
+    }
+
+    private val unmoved = HashMap<String, String>()
+
+    private fun bring(from: String, to: String) {
+        writer.move(from, to)
+        appender.move(from, to)
+        val draft = load(from) ?: return
+        // Si una vez anterior se cortó a la mitad, esto ya pudo llegar a la nota.
+        val moved = NoteDraft(to, draft.base, draft.text, draft.cursor, draft.ask)
+        // Con algo a medias, lo que se ve en ella todavía puede irse.
+        val rebase = if (pending(to) != null) null else writer.read(to)?.let { counted(moved, moved.text, it) }
+        if (rebase == null || NoteLines.of(rebase.to)?.text != moved.text) put(rebase?.apply(moved) ?: moved)
+        forget(from)
+    }
+
     /** Al abrir la app: completa los guardados a medias. Lo que no quedó sigue en su borrador. */
     @Synchronized
     fun recover(inVault: (String) -> Boolean) {
@@ -247,6 +275,8 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
 
     /** Cómo quedó lo que se estaba escribiendo en [note] cuando la app se cerró, y de qué parte ahora lo demás. */
     private fun resolve(note: String): Rebase? {
+        // Con algo a medias anotado en la otra dirección, lo que dice la nota no es de fiar.
+        unmoved[note]?.let { move(it, note) }
         appender.settle(note)
         // Si murió antes de empezar a separar una mezcla, el borrador ya pregunta y lo suyo sigue en la nota.
         val edit = pending(note) ?: return load(note)?.takeIf { it.ask }?.let { recount(it, it.text) }

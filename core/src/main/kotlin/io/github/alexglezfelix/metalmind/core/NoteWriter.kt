@@ -123,6 +123,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
      */
     @Synchronized
     fun save(note: String, edit: NoteEdit, onSaved: (PendingEdit) -> Unit = {}): SaveResult {
+        unmoved[note]?.let { move(it, note) }
         pending(note)?.let { if (recover(it) != Recovery.Saved) return SaveResult.Unresolved(it) }
         // Agregar vale en cualquier versión: si cambió justo ahora, se intenta sobre la nueva.
         repeat(ATTEMPTS) {
@@ -190,6 +191,31 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
             // La próxima vez.
         }
         return true
+    }
+
+    /** De qué dirección falta traer lo anotado: hasta entonces la nota puede estar a medias sin que se sepa. */
+    private val unmoved = HashMap<String, String>()
+
+    /**
+     * Lo anotado de [from] pasa a ser de [to]: es la misma nota, en otra carpeta
+     * elegida.
+     *
+     * @throws IOException si no se pudo; [save] no escribe en [to] sin lograrlo.
+     */
+    @Synchronized
+    fun move(from: String, to: String) {
+        unmoved -= from
+        unmoved[to] = from
+        bring(from, to)
+        unmoved -= to
+    }
+
+    private fun bring(from: String, to: String) {
+        val edit = journal.get(from) ?: return
+        // Si allá quedó algo a medias, eso va primero.
+        if (journal.get(to) != null) return
+        journal.put(PendingEdit(to, edit.text, edit.before, edit.after, edit.kind))
+        journal.remove(from)
     }
 
     /**

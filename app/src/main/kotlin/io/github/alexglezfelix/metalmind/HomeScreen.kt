@@ -165,6 +165,7 @@ private fun VaultBrowser(
         return
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    if (editNotes()) OrphanDrafts(tree, vault, snackbar)
     InterruptedAppends(tree, editNotes(), onChanged = vault::refresh, onOpen = { stack = stack.open(Place.Note(it)) })
     EditorNotices(tree, snackbar, onChanged = vault::refresh, onOpen = { if ((stack.current as? Place.Note)?.id != it) stack = stack.show(it) })
     fun fromDrawer(to: HomeStack) {

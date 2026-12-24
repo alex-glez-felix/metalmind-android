@@ -119,6 +119,14 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
         }
     }
 
+    /** Lo que se iba a agregar a [from], a [to]. */
+    internal fun move(from: String, to: String) = synchronized(drafts) {
+        val text = drafts.load(from)
+        if (text.isBlank()) return
+        drafts.change(to, "", text)
+        drafts.save(from, "")
+    }
+
     /** Lo que falló a la mitad, con la app viva. */
     private fun finish(edit: PendingEdit, cause: IOException?): AppendResult = when (recover(edit)) {
         Recovery.Saved -> AppendResult.Saved

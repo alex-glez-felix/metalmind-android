@@ -280,4 +280,30 @@
     <string name="editor_discard">Descartar cambios</string>
     <string name="editor_discard_explain">Se olvida lo que escribiste desde la última vez que se guardó. La nota queda como está en el vault.</string>
     <string name="editor_discard_confirm">Descartar</string>
+    <!-- Cuando chocan -->
+    <plurals name="merge_places">
+        <item quantity="one">%1$d lugar choca</item>
+        <item quantity="other">%1$d lugares chocan</item>
+    </plurals>
+    <string name="merge_explain">Cambió distinto aquí y en otro equipo. Lo demás ya está junto. La nota sigue como llegó hasta que guardes.</string>
+    <string name="merge_mine">Aquí</string>
+    <string name="merge_theirs">En otro equipo</string>
+    <string name="merge_mine_same">Aquí, como estaba</string>
+    <string name="merge_theirs_same">En otro equipo, como estaba</string>
+    <string name="merge_removed">Se borró</string>
+    <string name="merge_blank">Renglón vacío</string>
+    <string name="merge_choose_both">Las dos</string>
+    <string name="merge_choose_mine">La de aquí</string>
+    <string name="merge_choose_theirs">La del otro equipo</string>
+    <string name="merge_save">Guardar así</string>
+    <string name="merge_separate">Lo mío, en otra nota</string>
+    <string name="merge_later">Después</string>
+    <string name="merge_see">Ver</string>
+    <string name="merge_again">La nota cambió otra vez. Revisa de nuevo antes de guardar.</string>
+    <string name="merge_empty">no hay nada escrito</string>
+    <string name="orphan_title">La nota ya no está</string>
+    <string name="orphan_explain">«%1$s» se borró o se movió, y tenías esto sin guardar en ella:</string>
+    <string name="orphan_other_title">Quedó algo sin guardar</string>
+    <string name="orphan_other_explain">«%1$s» no está en la carpeta que elegiste ahora, y tenías esto sin guardar en ella. Si vuelves a la carpeta de antes, ahí sigue.</string>
+    <string name="orphan_save">Guardar como nota nueva</string>
 </resources>

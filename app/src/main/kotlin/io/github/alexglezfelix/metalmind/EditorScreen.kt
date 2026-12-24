@@ -29,6 +29,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.alexglezfelix.metalmind.core.EditResult
 import io.github.alexglezfelix.metalmind.core.EditorResult
+import io.github.alexglezfelix.metalmind.core.NoteVersion
+import io.github.alexglezfelix.metalmind.core.Rewrite
 import io.github.alexglezfelix.metalmind.core.VaultIndex
 import java.io.IOException
 import kotlinx.coroutines.FlowPreview
@@ -84,6 +87,10 @@ fun EditorScreen(
     LaunchedEffect(session) { snapshotFlow { session.field.changes }.drop(1).debounce(DRAFT_MS).collect { session.keep() } }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { session.keep() }
 
+    // El choque que se está resolviendo, y si se venía saliendo de la nota.
+    var conflict by remember(session) { mutableStateOf<EditorResult.Conflict?>(null) }
+    var leaveAfter by remember(session) { mutableStateOf(false) }
+
     // Con la nota en otra pantalla, esta ya no guarda ni cierra nada.
     val owner = remember(session) { session.owner }
     fun mine() = session.owner === owner
@@ -93,7 +100,12 @@ fun EditorScreen(
         if (mine()) Editing.scope.launch {
             val result = session.save() ?: return@launch
             saved()
-            Editing.tell(session.note, result)
+            if (result is EditorResult.Conflict && conflict != null) {
+                // Ya se está viendo. Si llegó otra cosa, lo elegido era para otra nota.
+                if (conflict?.theirs?.contentEquals(result.theirs) == false) conflict = result
+            } else {
+                Editing.tell(session.note, result)
+            }
         }
     }
     // Al irse a otra nota sin pasar por Atrás (con dos paneles, por ejemplo).
@@ -123,6 +135,12 @@ fun EditorScreen(
             if (result != null) saved()
             leaving = false
             if (!mine()) return@launch
+            if (result is EditorResult.Conflict) {
+                Editing.tell(session.note, null)
+                conflict = result
+                leaveAfter = true
+                return@launch
+            }
             if (session.onlyHere) {
                 stuck = true
                 return@launch
@@ -167,11 +185,74 @@ fun EditorScreen(
         scope.launch {
             val result = session.save()
             if (result != null) saved()
-            Editing.tell(session.note, result)
-            if (result is EditorResult.Saved && result.joined == null) {
+            // Si choca, se ve aquí mismo: sin aviso.
+            Editing.tell(session.note, result.takeIf { it !is EditorResult.Conflict })
+            if (result is EditorResult.Conflict) {
+                conflict = result
+            } else if (result is EditorResult.Saved && result.joined == null) {
                 snackbar.showSnackbar(context.getString(R.string.editor_saved), duration = SnackbarDuration.Short)
             }
         }
+    }
+
+    // Desde el aviso de que choca.
+    val resolving by Editing.resolving.collectAsState()
+    LaunchedEffect(session, resolving) {
+        if (resolving != session.note) return@LaunchedEffect
+        Editing.resolving.value = null
+        save()
+    }
+
+    conflict?.let { shown ->
+        ConflictScreen(
+            conflict = shown,
+            title = title,
+            saving = session.saving,
+            snackbar = snackbar,
+            onSave = { choices ->
+                Editing.scope.launch {
+                    val result = session.save(Rewrite.Answers(NoteVersion.of(shown.theirs), choices))
+                    if (result != null) saved()
+                    if (result is EditorResult.Conflict) {
+                        // Cambió otra vez entretanto: las respuestas eran para otra nota.
+                        conflict = result
+                        snackbar.showSnackbar(context.getString(R.string.merge_again), duration = SnackbarDuration.Long)
+                        return@launch
+                    }
+                    conflict = null
+                    val done = result == null || result is EditorResult.Saved
+                    if (done) Editing.tell(session.note, null)
+                    if (done && leaveAfter) onClose()
+                    leaveAfter = false
+                    snackbar.showSnackbar(
+                        if (done) context.getString(R.string.editor_saved) else message(context, result).orEmpty(),
+                        duration = if (done) SnackbarDuration.Short else SnackbarDuration.Long,
+                    )
+                }
+            },
+            onLater = {
+                conflict = null
+                if (leaveAfter) if (session.onlyHere) stuck = true else onClose()
+                leaveAfter = false
+            },
+            onSeparate = {
+                Editing.scope.launch {
+                    val tree = VaultSettings(context).folder ?: return@launch
+                    val message = try {
+                        val name = session.saveApart(context, tree)
+                        conflict = null
+                        saved()
+                        onClose()
+                        context.getString(R.string.saved, name)
+                    } catch (e: IOException) {
+                        context.getString(R.string.error_write, e.message)
+                    }
+                    snackbar.showSnackbar(message, duration = SnackbarDuration.Long)
+                }
+            },
+            modifier = modifier,
+        )
+        return
     }
 
     var discarding by rememberSaveable { mutableStateOf(false) }
@@ -267,17 +348,28 @@ fun EditorNotices(tree: Uri, snackbar: SnackbarHostState, onChanged: () -> Unit,
             Editing.notices.map { all -> all.firstOrNull { Appending.id(tree, it.note) != null } }.distinctUntilChanged().collectLatest { notice ->
                 if (notice == null) return@collectLatest
                 val joined = (notice.result as? EditorResult.Saved)?.joined
+                val conflict = notice.result is EditorResult.Conflict
                 val message = message(context, notice.result).orEmpty()
                 val answer = snackbar.showSnackbar(
                     if (notice.name.isNullOrEmpty()) message else context.getString(R.string.editor_about, notice.name, message),
-                    actionLabel = if (joined != null) context.getString(R.string.editor_unjoin) else null,
-                    duration = SnackbarDuration.Long,
+                    actionLabel = when {
+                        joined != null -> context.getString(R.string.editor_unjoin)
+                        conflict -> context.getString(R.string.merge_see)
+                        else -> null
+                    },
+                    withDismissAction = conflict,
+                    // Un choque, hasta que se vea o se cierre: si se fuera, parecería que se guardó.
+                    duration = if (conflict) SnackbarDuration.Indefinite else SnackbarDuration.Long,
                 )
+                if (conflict && answer == SnackbarResult.ActionPerformed) {
+                    Editing.wanted.value = Editing.Wanted(notice.note, resolve = true)
+                    Appending.id(tree, notice.note)?.let(open)
+                }
                 if (joined != null && answer == SnackbarResult.ActionPerformed) scope.launch {
                     val undone = Editing.separate(context, joined)
                     changed()
                     if (undone) {
-                        Editing.wanted.value = notice.note
+                        Editing.wanted.value = Editing.Wanted(notice.note, resolve = false)
                         Appending.id(tree, notice.note)?.let(open)
                     }
                     snackbar.showSnackbar(context.getString(if (undone) R.string.editor_undone else R.string.editor_undo_failed), duration = SnackbarDuration.Long)
