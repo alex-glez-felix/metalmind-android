@@ -79,8 +79,8 @@ fun NoteScreen(
     modifier: Modifier = Modifier,
 ) {
     val document = note?.let { rememberDocument(it.text) }
-    val scheme = MaterialTheme.colorScheme
-    val colors = remember(scheme) { NoteColors(scheme) }
+    val look = LocalLook.current
+    val colors = look.note
     val formulas = rememberFormulas(document, colors.text.toArgb())
     val links = rememberBacklinks(vault.index, note?.id)
     val list = rememberLazyListState()
@@ -140,8 +140,8 @@ fun NoteScreen(
         // Sin la nota armada no hay lista: vacía, olvidaría por dónde iba.
         if (document == null || formulas == null) return@Scaffold
         BoxWithConstraints(Modifier.padding(padding)) {
-            val width = constraints.maxWidth - with(LocalDensity.current) { (MARGIN * 2).roundToPx() }
-            val text = rememberNoteText(colors, width, formulas, onTag, followLink, snackbar)
+            val width = constraints.maxWidth - with(LocalDensity.current) { (LocalReading.current.padding * 2).roundToPx() }
+            val text = rememberNoteText(look, width, formulas, onTag, followLink, snackbar)
             NoteBody(
                 pieces = pieces,
                 tags = remember(note.text) { frontmatterTags(note.text) },
@@ -168,7 +168,7 @@ private fun rememberDocument(text: String): NoteDocument? {
 
 @Composable
 private fun rememberNoteText(
-    colors: NoteColors,
+    look: Look,
     width: Int,
     formulas: Formulas,
     onTag: (String) -> Unit,
@@ -196,8 +196,8 @@ private fun rememberNoteText(
     }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    return remember(colors, width, formulas, measurer, density) {
-        NoteTextStyle(colors, NoteActions({ tag(it) }, { link(it) }, { url(it) }, { copy(it) }), width, formulas, measurer, density)
+    return remember(look, width, formulas, measurer, density) {
+        NoteTextStyle(look.note, NoteActions({ tag(it) }, { link(it) }, { url(it) }, { copy(it) }), width, formulas, look.mathScale, measurer, density)
     }
 }
 
@@ -216,7 +216,7 @@ private fun NoteBody(
     val noteClipboard = remember(clipboard) { NoteClipboard(clipboard) }
     CompositionLocalProvider(LocalClipboardManager provides noteClipboard) {
         SelectionContainer(Modifier.fillMaxSize()) {
-            LazyColumn(state = list, contentPadding = PaddingValues(horizontal = MARGIN, vertical = 8.dp), modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = list, contentPadding = PaddingValues(horizontal = LocalReading.current.padding, vertical = 8.dp), modifier = Modifier.fillMaxSize()) {
                 // Siempre está, aunque no haya tags: los bloques empiezan en el elemento 1.
                 item(contentType = "tags") { DisableSelection { NoteTags(tags, onTag) } }
                 items(pieces.size, contentType = { pieces[it].block::class }) { NoteBlock(pieces, it, text, images) }
@@ -233,7 +233,7 @@ private fun NoteTags(tags: List<String>, onTag: (String) -> Unit) {
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (tag in tags) SuggestionChip(onClick = { onTag(tag) }, label = { Text("#$tag") })
+        for (tag in tags) SuggestionChip(onClick = { onTag(tag) }, label = { Text("#$tag", color = LocalLook.current.tagMark) })
     }
 }
 
@@ -242,8 +242,6 @@ private fun frontmatterTags(text: String): List<String> {
     val split = Frontmatter.split(text) ?: return emptyList()
     return TagScanner.tags(text.substring(0, split.body)).distinct()
 }
-
-private val MARGIN = 16.dp
 
 /** Lo que se arma sin que se note en el hilo principal: unas pocas páginas. */
 private const val IMMEDIATE_CHARS = 8_000

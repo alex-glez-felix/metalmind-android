@@ -75,7 +75,7 @@ fun NoteTable(header: List<RichText>, rows: List<List<RichText>>, aligns: List<A
 
 @Composable
 private fun NoteRow(cells: List<RichText>, aligns: List<Align>, text: NoteTextStyle, head: Boolean, last: Boolean) {
-    val base = MaterialTheme.typography.bodyMedium
+    val base = LocalReading.current.of(MaterialTheme.typography.bodyMedium)
     val line = text.colors.line
     cells.forEachIndexed { c, cell ->
         val end = c == cells.lastIndex
@@ -95,7 +95,7 @@ private fun NoteRow(cells: List<RichText>, aligns: List<Align>, text: NoteTextSt
             style = style,
             inlineContent = content.inline,
             modifier = Modifier
-                .then(if (head) Modifier.background(text.colors.code) else Modifier)
+                .then(if (head) Modifier.background(text.colors.tableHead) else Modifier)
                 .drawBehind {
                     val stroke = 1.dp.toPx()
                     val (right, bottom) = size.width - stroke / 2 to size.height - stroke / 2

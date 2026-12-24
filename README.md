@@ -33,7 +33,7 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
   - **Carpetas**, plegables. El número y la lista incluyen las subcarpetas. Las que no tienen notas (`recordings/`, por ejemplo) no salen.
   - **Tags**, de los que están en más notas a los que menos, con las mismas reglas que las [sugerencias](#tags).
   - Tocar el encabezado de **Carpetas** o de **Tags** pliega la sección entera. La app recuerda cómo quedaron.
-  - **Ajustes**: la carpeta del vault y qué se ve **al abrir la app** desde su icono, *Inicio* o *Captura*.
+  - **Ajustes**: la carpeta del vault, los [colores](#colores), el [texto](#texto-y-el-archivo-del-vault) y qué se ve **al abrir la app** desde su icono, *Inicio* o *Captura*.
 - **Atrás** deshace el camino: de la nota a la lista de donde vino, de ahí a Inicio, y de Inicio afuera. Los `[[links]]` y `#tags` de una nota se deshacen uno a uno.
 
 Al abrir se ve lo que hay en la caché de la app y después se releen solo las notas que cambiaron.
@@ -100,6 +100,52 @@ Las notas se abren **solo para leer**, con el markdown renderizado como en la vi
 - Un `[[link]]` (o `[texto](otra-nota.md)`) abre la nota a la que apunta, por nombre o ruta, sin distinguir mayúsculas. Con alias (`[[nota|texto]]`) se ve el alias.
 - Los links a la web (`[texto](https://…)`, `<https://…>` o una URL suelta) se abren en el navegador.
 - El texto se puede seleccionar y copiar (sin las marcas de markdown; una fórmula se copia como su LaTeX). Una selección no pasa de lo que cabe en pantalla: al alejarse de donde empieza, se pierde.
+
+### Colores
+
+En **Ajustes → Colores** se elige entre los colores del teléfono (los del fondo de pantalla; así viene la app), **Metalmind oscuro**, **Metalmind claro** y tus temas. Con *Un tema en claro y otro en oscuro* cambian cuando cambia el teléfono. Lo elegido se guarda en la app.
+
+Tus temas van en `.metalmind/themes/<nombre>.yaml`, dentro del vault, con [el mismo formato que en Metalmind](https://github.com/alex-glez-felix/metalmind/blob/main/docs/config.md#temas): el archivo que ya tengas en `~/.config/metalmind/themes/` sirve copiado tal cual. Lo más corto es partir de uno de fábrica:
+
+```yaml
+# .metalmind/themes/bosque.yaml
+extends: metalmind-oscuro
+
+palette:
+  bg: "#1b211c"
+  blue: "#8fc7a0"
+
+roles:
+  accent: orange
+```
+
+- La app solo lee esa carpeta, nunca escribe en ella. Un cambio se ve al volver a la app.
+- Se cargan y se rechazan por lo mismo que en la laptop. Si el tema elegido no carga, se usa el de fábrica (Metalmind claro para el lado claro; si no, el oscuro), y se avisa con archivo y línea: `.metalmind/themes/bosque.yaml:5:9: …`. Una clave desconocida avisa y lo demás se aplica.
+- Se usan los colores, los `headings`, `text.editor` y `text.math`. El espaciado, los radios y las medidas de las partes de la ventana no: aquí manda el tamaño del teléfono.
+- El formato no tiene colores para los callouts: van con `accent`, `warning`, `danger`, `text_muted` y los de la pizarra (`board_color_4` a `board_color_6`).
+- Un texto que no se lee sobre su fondo (menos de 4.5:1, el mínimo de WCAG AA) se aclara u oscurece lo justo. Pasa con alguno de Metalmind claro, como el código en línea.
+
+### Texto y el archivo del vault
+
+En **Ajustes → Texto** se cambian el tamaño de letra de toda la app y el interlineado y el margen de las notas, con una muestra. El tamaño se suma al que ya tenga puesto Android.
+
+Lo mismo, y el tema, se puede poner en `.metalmind/android.yaml`, dentro del vault. Las claves se llaman como en [la configuración de Metalmind](https://github.com/alex-glez-felix/metalmind/blob/main/docs/config.md); todas son opcionales:
+
+```yaml
+theme: metalmind-oscuro      # uno, telefono, o { light: metalmind-claro, dark: metalmind-oscuro }
+font:
+  size: 16                   # de 10 a 24; en la laptop son píxeles, aquí sp
+text:
+  editor:
+    line_height: 1.5         # de 1 a 3, veces la letra; sin esto, el del tema
+editor:
+  padding:
+    horizontal: 16           # de 0 a 64
+```
+
+- **Gana lo último que cambiaste**, clave por clave. Lo que eliges en Ajustes vale hasta que el archivo diga otra cosa de la que decía entonces. Debajo de cada ajuste se ve si sale del archivo, y con *Usar lo del archivo* se quita lo elegido en la app.
+- Es solo para el teléfono: el escritorio no lo lee. Va aparte de `.metalmind/config.yaml`, que es del escritorio (ahí guarda las vistas) y avisaría de estas claves como desconocidas.
+- La app no lo crea ni lo cambia. Un valor equivocado o una clave que el teléfono no usa se avisan con su línea, y lo demás se aplica. Si el YAML está roto, vale lo elegido en Ajustes o lo de fábrica.
 
 ### Tablet y pantallas grandes
 
@@ -223,6 +269,8 @@ Con git funciona igual: elige la carpeta del clon (por ejemplo, la de Termux o l
 
 - Las fórmulas las compone RaTeX (`io.github.erweixin:ratex-android`), código nativo con las fuentes de KaTeX: suma unos 5 MB al APK. Corre en su propio hilo, con pila de sobra. `FormulasDeviceTest` (en un emulador o un teléfono, `./gradlew connectedDebugAndroidTest`) comprueba que compone las mismas fórmulas que el escritorio y que ninguna rota cierra la app; CI no la corre.
 
+- Los temas los lee `Themes` con [snakeyaml-engine](https://bitbucket.org/snakeyaml/snakeyaml-engine) (YAML 1.2, 0.3 MB sin reducir). Los dos de fábrica son copias exactas de `crates/metalmind-config/themes/` del escritorio, y de ahí salen también las claves que existen: al cambiar allá, se copian a `core/src/main/resources/themes/`, y sus snapshots a `core/src/test/resources/escritorio/`.
+
 ### Probar la transcripción en el dispositivo
 
 CI no corre whisper (necesita un modelo de cientos de MB). En un emulador o un teléfono por USB:
@@ -239,4 +287,4 @@ En logcat, `Whisper` dice cuántos hilos usa, si ggml está optimizado y qué in
 
 Sin esos archivos, `WhisperDeviceTest` se salta. `VoiceRecordingsDeviceTest` comprueba el m4a y, si la app ya tiene carpeta elegida, que el audio llegue a `recordings/` sin pisar otro, que, sin carpeta, espere en la app y pase después, y que se rescate lo que dejó una grabación cortada. El micrófono del emulador no recibe audio del anfitrión con PipeWire, por eso la prueba usa un WAV en lugar del micrófono; lo demás (VoiceSession, JNI, whisper) es lo mismo que en la app.
 
-Licencia: GPL-3.0. whisper.cpp y ggml son MIT; los modelos de Whisper, MIT (OpenAI). RaTeX es MIT, y las fuentes de KaTeX que trae, SIL OFL 1.1.
+Licencia: GPL-3.0. whisper.cpp y ggml son MIT; los modelos de Whisper, MIT (OpenAI). RaTeX es MIT, y las fuentes de KaTeX que trae, SIL OFL 1.1. snakeyaml-engine es Apache-2.0.

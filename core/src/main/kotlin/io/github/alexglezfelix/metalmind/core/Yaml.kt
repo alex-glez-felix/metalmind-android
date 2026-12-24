@@ -1,0 +1,93 @@
+package io.github.alexglezfelix.metalmind.core
+
+import org.snakeyaml.engine.v2.api.LoadSettings
+import org.snakeyaml.engine.v2.api.lowlevel.Compose
+import org.snakeyaml.engine.v2.exceptions.Mark
+import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException
+import org.snakeyaml.engine.v2.exceptions.YamlEngineException
+import org.snakeyaml.engine.v2.nodes.MappingNode
+import org.snakeyaml.engine.v2.nodes.Node
+import org.snakeyaml.engine.v2.nodes.ScalarNode
+import org.snakeyaml.engine.v2.nodes.Tag
+import org.snakeyaml.engine.v2.schema.CoreSchema
+import java.util.Optional
+
+/** Algo mal en un archivo de configuración; [line] y [column] desde 1, o 0 si no es de un sitio. */
+data class ConfigProblem(val message: String, val file: String = "", val line: Int = 0, val column: Int = 0) {
+    /** `mio.yaml:3:9: mensaje`, como en el escritorio. */
+    override fun toString(): String = buildString {
+        if (file.isNotEmpty()) append(file).append(':')
+        if (line > 0) append(line).append(':').append(column).append(':')
+        if (isNotEmpty()) append(' ')
+        append(message)
+    }
+}
+
+/** Un archivo que no se puede usar. */
+internal class ConfigException(val problem: ConfigProblem) : Exception(problem.message)
+
+/** Un valor de un YAML 1.2, con dónde se escribió. */
+internal class YamlNode private constructor(private val node: Node) {
+    class Entry(val key: String, private val keyNode: YamlNode, val value: YamlNode) {
+        fun problem(message: String) = keyNode.problem(message)
+    }
+
+    val isNull: Boolean get() = node.tag == Tag.NULL
+    val isMap: Boolean get() = node is MappingNode
+
+    /** Si es texto y no un número, un booleano u otra cosa. */
+    val isText: Boolean get() = node is ScalarNode && node.tag == Tag.STR
+
+    fun problem(message: String): ConfigProblem = problem(message, node.startMark)
+
+    fun fail(message: String): Nothing = throw ConfigException(problem(message))
+
+    /** El texto tal como se escribió: `1.10` no se vuelve `1.1`, ni `no` un booleano. */
+    fun text(what: String): String =
+        if (node is ScalarNode && !isNull) node.value else fail("$what debe ser un texto")
+
+    fun number(what: String, range: ClosedFloatingPointRange<Double>): Double {
+        val number = (node as? ScalarNode)?.takeIf { it.isPlain }?.value?.toDoubleOrNull()
+            ?: fail("$what debe ser un número")
+        if (number !in range) fail("$what va de ${short(range.start)} a ${short(range.endInclusive)}, no ${node.value}")
+        return number
+    }
+
+    /** Las claves en orden. Una repetida es un error, no se queda la última. */
+    fun entries(what: String): List<Entry> {
+        if (node !is MappingNode) fail("$what debe tener claves con su valor")
+        val seen = HashSet<String>()
+        return node.value.map { tuple ->
+            val key = YamlNode(tuple.keyNode)
+            val name = (tuple.keyNode as? ScalarNode)?.value ?: "?"
+            if (!seen.add(name)) key.fail("la clave `$name` está repetida")
+            Entry(name, key, YamlNode(tuple.valueNode))
+        }
+    }
+
+    companion object {
+        /** Un archivo de configuración no mide más; el resto sería leer por leer. */
+        const val MAX_CHARS = 256 * 1024
+
+        /** El archivo entero, o `null` si está vacío o solo tiene comentarios. */
+        fun parse(text: String): YamlNode? {
+            if (text.length > MAX_CHARS) throw ConfigException(ConfigProblem("el archivo es demasiado grande"))
+            val settings = LoadSettings.builder().setSchema(CoreSchema()).build()
+            return try {
+                Compose(settings).composeString(text.removePrefix("\uFEFF")).orElse(null)?.let(::YamlNode)
+            } catch (e: MarkedYamlEngineException) {
+                val detail = e.problem ?: e.context
+                throw ConfigException(problem("YAML mal escrito aquí o justo antes: revisa la sangría, las comillas y los corchetes ($detail)", if (e.problemMark.isPresent) e.problemMark else e.contextMark))
+            } catch (e: YamlEngineException) {
+                throw ConfigException(ConfigProblem("YAML mal escrito: ${e.message}"))
+            } catch (_: StackOverflowError) {
+                throw ConfigException(ConfigProblem("YAML con demasiados niveles"))
+            }
+        }
+
+        private fun problem(message: String, at: Optional<Mark>): ConfigProblem =
+            if (at.isPresent) ConfigProblem(message, line = at.get().line + 1, column = at.get().column + 1) else ConfigProblem(message)
+
+        private fun short(n: Double) = if (n % 1 == 0.0) n.toInt().toString() else n.toString()
+    }
+}

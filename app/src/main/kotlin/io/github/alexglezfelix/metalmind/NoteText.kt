@@ -4,16 +4,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -43,29 +40,6 @@ import io.github.alexglezfelix.metalmind.core.TaskBox
 import io.github.alexglezfelix.metalmind.core.WebLink
 import io.github.alexglezfelix.metalmind.core.TextStyle as NoteStyle
 
-/** Colores de la nota, del tema. */
-data class NoteColors(
-    val text: Color,
-    val link: Color,
-    val onLink: Color,
-    val code: Color,
-    val muted: Color,
-    val highlight: Color,
-    val line: Color,
-    val dark: Boolean,
-) {
-    constructor(scheme: ColorScheme) : this(
-        text = scheme.onSurface,
-        link = scheme.primary,
-        onLink = scheme.onPrimary,
-        code = scheme.surfaceVariant,
-        muted = scheme.onSurfaceVariant,
-        highlight = scheme.tertiaryContainer,
-        line = scheme.outlineVariant,
-        dark = scheme.surface.luminance() < 0.5f,
-    )
-}
-
 /** A dónde lleva cada cosa que se toca en una nota. */
 class NoteActions(
     val onTag: (String) -> Unit,
@@ -84,10 +58,13 @@ class NoteTextStyle(
     /** El ancho de la nota en píxeles, sin sus márgenes. */
     val width: Int,
     private val formulas: Formulas,
+    /** Las fórmulas, en veces el texto. */
+    private val mathScale: Float,
     private val measurer: TextMeasurer,
     private val density: Density,
 ) {
     private val linkStyle = TextLinkStyles(SpanStyle(color = colors.link))
+    private val tagStyle = TextLinkStyles(SpanStyle(color = colors.tag))
     private val urlStyle = TextLinkStyles(SpanStyle(color = colors.link, textDecoration = TextDecoration.Underline))
     private val markers = HashMap<Pair<String, TextUnit>, Float>()
 
@@ -100,7 +77,7 @@ class NoteTextStyle(
     }
 
     private fun place(span: MathSpan, style: TextStyle, room: Int): PlacedFormula? =
-        formulas[FormulaSource(span.latex, span.display)]?.let { PlacedFormula.of(it, with(density) { style.fontSize.toPx() }, room) }
+        formulas[FormulaSource(span.latex, span.display)]?.let { PlacedFormula.of(it, with(density) { style.fontSize.toPx() }, mathScale, room) }
 
     /** Si [span] se pudo componer. */
     fun composes(span: MathSpan) = FormulaSource(span.latex, span.display) in formulas
@@ -127,10 +104,10 @@ class NoteTextStyle(
         for (span in rich.spans) {
             when (span) {
                 is Styled -> addStyle(spanStyle(span.style), span.start, span.end)
-                is TagSpan -> link("tag", linkStyle, span.start, span.end) { actions.onTag(span.name) }
+                is TagSpan -> link("tag", tagStyle, span.start, span.end) { actions.onTag(span.name) }
                 is NoteLink -> link("link", linkStyle, span.start, span.end) { actions.onLink(span.target) }
                 is WebLink -> link("url", urlStyle, span.start, span.end) { actions.onUrl(span.url) }
-                is MathSpan -> if (span !in placed) addStyle(SpanStyle(fontFamily = FontFamily.Monospace), span.start, span.end)
+                is MathSpan -> if (span !in placed) addStyle(SpanStyle(color = colors.badFormula, fontFamily = FontFamily.Monospace), span.start, span.end)
                 is TaskBox -> Unit
             }
         }
@@ -185,13 +162,13 @@ class NoteTextStyle(
             val box = Size(side - 2 * edge, side - 2 * edge)
             val corner = CornerRadius(side * 0.18f)
             if (checked) {
-                drawRoundRect(colors.link, Offset(edge, edge), box, corner)
+                drawRoundRect(colors.checkbox, Offset(edge, edge), box, corner)
                 val tick = Path().apply {
                     moveTo(side * 0.28f, side * 0.52f)
                     lineTo(side * 0.44f, side * 0.67f)
                     lineTo(side * 0.73f, side * 0.35f)
                 }
-                drawPath(tick, colors.onLink, style = Stroke(side * 0.11f, cap = StrokeCap.Round))
+                drawPath(tick, colors.onCheckbox, style = Stroke(side * 0.11f, cap = StrokeCap.Round))
             } else {
                 val inset = edge + stroke / 2
                 drawRoundRect(colors.muted, Offset(inset, inset), Size(side - 2 * inset, side - 2 * inset), corner, Stroke(stroke))
@@ -200,14 +177,14 @@ class NoteTextStyle(
     }
 
     private fun spanStyle(style: NoteStyle): SpanStyle = when (style) {
-        NoteStyle.Bold -> SpanStyle(fontWeight = FontWeight.Bold)
-        NoteStyle.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
+        NoteStyle.Bold -> SpanStyle(color = colors.bold, fontWeight = FontWeight.Bold)
+        NoteStyle.Italic -> SpanStyle(color = colors.italic, fontStyle = FontStyle.Italic)
         NoteStyle.Strike -> SpanStyle(textDecoration = TextDecoration.LineThrough)
         NoteStyle.Highlight -> SpanStyle(background = colors.highlight)
-        NoteStyle.Code -> SpanStyle(fontFamily = FontFamily.Monospace, background = colors.code, fontSize = 0.9.em)
+        NoteStyle.Code -> SpanStyle(color = colors.inlineCode, fontFamily = FontFamily.Monospace, background = colors.inlineCodeGround, fontSize = 0.9.em)
         NoteStyle.Raw -> SpanStyle(fontFamily = FontFamily.Monospace)
-        NoteStyle.Marker -> SpanStyle(color = colors.link)
-        NoteStyle.Done -> SpanStyle(color = colors.muted, textDecoration = TextDecoration.LineThrough)
+        NoteStyle.Marker -> SpanStyle(color = colors.marker)
+        NoteStyle.Done -> SpanStyle(color = colors.done, textDecoration = TextDecoration.LineThrough)
     }
 }
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.alexglezfelix.metalmind.core.Block
 import io.github.alexglezfelix.metalmind.core.Quote
 import io.github.alexglezfelix.metalmind.core.RichText
@@ -80,7 +82,7 @@ fun NoteBlock(pieces: List<NotePiece>, index: Int, text: NoteTextStyle, images: 
     val bottom = if (quotes.drop(closed).any { it.callout != null }) CALLOUT_EDGE else 0.dp
     val end = if (quotes.any { it.callout != null }) CALLOUT_EDGE else 0.dp
     // Dentro de una lista, alineado con el texto del elemento.
-    val body = MaterialTheme.typography.bodyLarge
+    val body = LocalReading.current.of(MaterialTheme.typography.bodyLarge)
     val indent = with(LocalDensity.current) { (body.fontSize * listIndentEm(block.frame.level + 1)).toDp() }
     Column(Modifier.fillMaxWidth()) {
         val gap = if (before == null) 0.dp else gap(before, piece)
@@ -92,12 +94,12 @@ fun NoteBlock(pieces: List<NotePiece>, index: Int, text: NoteTextStyle, images: 
                 .padding(start = QUOTE_STEP * quotes.size + if (block.frame.level > 0) indent else 0.dp, top = top, end = end, bottom = bottom),
         ) {
             val quoted = quotes.isNotEmpty() && quotes.last().callout == null
-            val color = if (quoted) text.colors.muted else text.colors.text
+            val color = if (quoted) text.colors.quote else text.colors.text
             val margins = QUOTE_STEP * quotes.size + end + if (block.frame.level > 0) indent else 0.dp
             val room = text.width - with(LocalDensity.current) { margins.roundToPx() }
             when (block) {
                 is Block.Paragraphs -> RichBlock(block.rich, body.copy(color = color), text, room)
-                is Block.Heading -> RichBlock(block.rich, headingStyle(block.level).copy(color = color), text, room)
+                is Block.Heading -> RichBlock(block.rich, headingStyle(block.level).copy(color = if (quoted) color else text.colors.heading), text, room)
                 is Block.CalloutTitle -> CalloutTitle(block, body, text, room)
                 is Block.Image -> NoteImage(block, images, text.colors)
                 is Block.Code -> CodeBlock(piece, text)
@@ -118,7 +120,7 @@ private fun RichBlock(rich: RichText, style: TextStyle, text: NoteTextStyle, roo
 @Composable
 private fun CalloutTitle(block: Block.CalloutTitle, body: TextStyle, text: NoteTextStyle, room: Int) {
     val look = CalloutLook.of(block.kind)
-    val color = look.color(text.colors.dark)
+    val color = text.colors.callouts.getValue(look)
     Row {
         if (look.icon != null) {
             // Tan alto como el renglón, para quedar a la altura del título.
@@ -132,11 +134,16 @@ private fun CalloutTitle(block: Block.CalloutTitle, body: TextStyle, text: NoteT
 @Composable
 private fun headingStyle(level: Int): TextStyle {
     val type = MaterialTheme.typography
+    val body = LocalReading.current.of(type.bodyLarge)
+    LocalLook.current.headings?.get(level - 1)?.let { (size, weight) ->
+        val fontSize = body.fontSize * size
+        return body.copy(fontSize = fontSize, lineHeight = fontSize * HEADING_LINE, letterSpacing = 0.sp, fontWeight = FontWeight(weight))
+    }
     val style = when (level) {
         1 -> type.headlineSmall
         2 -> type.titleLarge
         3 -> type.titleMedium.copy(fontSize = type.bodyLarge.fontSize * 1.12f)
-        else -> type.bodyLarge
+        else -> body
     }
     return style.copy(fontWeight = FontWeight.Bold)
 }
@@ -145,7 +152,7 @@ private fun headingStyle(level: Int): TextStyle {
 @Composable
 private fun FormulaBlock(block: Block.Math, style: TextStyle, text: NoteTextStyle) {
     if (!text.composes(block.span)) {
-        Text(block.rich.text + LINE_SEPARATOR, style = monospace(), color = text.colors.muted)
+        Text(block.rich.text + LINE_SEPARATOR, style = monospace(), color = text.colors.badFormula.takeOrElse { text.colors.muted })
         return
     }
     val content = remember(block, style, text) { text.annotate(block.rich, style, room = Int.MAX_VALUE) }
@@ -167,14 +174,14 @@ private fun CodeBlock(piece: NotePiece, text: NoteTextStyle) {
     val first = piece.from == 0
     val top = if (first) 8.dp else 0.dp
     val bottom = if (piece.last) 8.dp else 0.dp
-    Column(Modifier.fillMaxWidth().background(text.colors.code, RoundedCornerShape(top, top, bottom, bottom))) {
+    Column(Modifier.fillMaxWidth().background(text.colors.codeGround, RoundedCornerShape(top, top, bottom, bottom))) {
         if (first) {
             DisableSelection {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         block.language,
                         style = MaterialTheme.typography.labelMedium,
-                        color = text.colors.muted,
+                        color = text.colors.fenceInfo,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
@@ -183,7 +190,7 @@ private fun CodeBlock(piece: NotePiece, text: NoteTextStyle) {
                         Icon(
                             painterResource(R.drawable.ic_copy),
                             contentDescription = stringResource(R.string.copy_code),
-                            tint = text.colors.muted,
+                            tint = text.colors.fenceInfo,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -197,7 +204,7 @@ private fun CodeBlock(piece: NotePiece, text: NoteTextStyle) {
 }
 
 @Composable
-private fun monospace() = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+private fun monospace() = LocalReading.current.of(MaterialTheme.typography.bodyMedium).copy(fontFamily = FontFamily.Monospace)
 
 /** Cuánto se separa [piece] de [before]. Las líneas en blanco de la nota junto a un bloque no se ven: esto las reemplaza. */
 private fun gap(before: Block, piece: NotePiece): Dp {
@@ -222,7 +229,7 @@ private fun Modifier.quoteBars(quotes: List<Quote>, colors: NoteColors): Modifie
     drawBehind {
         quotes.forEachIndexed { n, quote ->
             val x = (QUOTE_STEP * n).toPx()
-            val color = quote.callout?.let { CalloutLook.of(it).color(colors.dark) } ?: colors.muted.copy(alpha = 0.5f)
+            val color = quote.callout?.let { colors.callouts.getValue(CalloutLook.of(it)) } ?: colors.quote.copy(alpha = 0.5f)
             if (quote.callout != null) tint(color, x)
             drawRect(color, Offset(x, 0f), Size(QUOTE_BAR.toPx(), size.height))
         }
@@ -230,9 +237,12 @@ private fun Modifier.quoteBars(quotes: List<Quote>, colors: NoteColors): Modifie
 }
 
 private fun DrawScope.tint(color: Color, x: Float) =
-    drawRect(color.copy(alpha = 0.10f), Offset(x, 0f), Size(size.width - x, size.height))
+    drawRect(color.copy(alpha = CALLOUT_TINT), Offset(x, 0f), Size(size.width - x, size.height))
 
 private val QUOTE_STEP = 14.dp
 private val QUOTE_BAR = 3.dp
 private val CALLOUT_EDGE = 8.dp
 private const val CODE_CHUNK_LINES = 200
+
+/** El interlineado de un encabezado: es más grande, y con el del texto quedaría muy suelto. */
+private const val HEADING_LINE = 1.3f
