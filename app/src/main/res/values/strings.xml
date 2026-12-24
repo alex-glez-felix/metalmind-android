@@ -170,6 +170,24 @@
     <string name="settings_folder">Carpeta del vault</string>
     <string name="settings_start">Al abrir la app</string>
     <string name="settings_start_explain">El widget, el tile y Compartir abren siempre la captura.</string>
+    <!-- Plantillas -->
+    <string name="templates">Plantillas</string>
+    <string name="template_choose">Elegir plantilla</string>
+    <string name="templates_empty">No hay plantillas. Son notas .md en la carpeta %1$s/ del vault, con {{title}}, {{date}} y {{time}} donde vayan el nombre, la fecha y la hora. Puedes cambiar la carpeta en Ajustes.</string>
+    <string name="template_gone">Ya no está la plantilla «%1$s».</string>
+    <string name="template_wrapped">Lo que habías escrito quedó dentro de la plantilla.</string>
+    <string name="template_problem">La plantilla tiene algo que no es una variable y quedó tal cual: %1$s</string>
+    <string name="undo">Deshacer</string>
+    <string name="note_name">Nombre de la nota</string>
+    <string name="use_template">Empezar</string>
+    <string name="name_hidden">No puede empezar con un punto.</string>
+    <string name="name_characters">No puede llevar %1$s</string>
+    <string name="name_too_long">Es demasiado largo.</string>
+    <string name="name_taken">Ya hay una nota con ese nombre.</string>
+    <string name="settings_templates">Carpeta de plantillas</string>
+    <string name="settings_templates_label">Dentro de la carpeta del vault</string>
+    <string name="settings_templates_explain">Si en el escritorio cambiaste templates_folder, pon aquí la misma. Esa configuración no se sincroniza.</string>
+    <string name="settings_templates_wrong">Tiene que ser una carpeta del vault, como plantillas o meta/plantillas.</string>
     <string name="cancel">Cancelar</string>
     <string name="close">Cerrar</string>
 </resources>

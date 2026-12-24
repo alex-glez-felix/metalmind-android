@@ -29,6 +29,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -36,13 +37,16 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -55,6 +59,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -65,15 +71,21 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.alexglezfelix.metalmind.core.Capture
 import io.github.alexglezfelix.metalmind.core.CaptureResult
+import io.github.alexglezfelix.metalmind.core.CaptureTemplate
 import io.github.alexglezfelix.metalmind.core.LinkCompletion
+import io.github.alexglezfelix.metalmind.core.NoteName
+import io.github.alexglezfelix.metalmind.core.NoteTemplate
 import io.github.alexglezfelix.metalmind.core.SharedText
 import io.github.alexglezfelix.metalmind.core.StartScreen
 import io.github.alexglezfelix.metalmind.core.TagCompletion
 import io.github.alexglezfelix.metalmind.core.Transcript
 import io.github.alexglezfelix.metalmind.core.VaultIndex
+import io.github.alexglezfelix.metalmind.core.Writing
 import java.time.LocalDateTime
+import java.time.ZonedDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -87,7 +99,8 @@ class CaptureActivity : ComponentActivity() {
         val settings = VaultSettings(applicationContext)
         val shared = sharedText(intent)
         val voice = intent.action == ACTION_VOICE
-        entry = CaptureEntry(shared, direct = !intent.getBooleanExtra(CaptureLaunch.EXTRA_FROM_HOME, false))
+        val fromHome = intent.getBooleanExtra(CaptureLaunch.EXTRA_FROM_HOME, false)
+        entry = CaptureEntry(shared, direct = !fromHome, template = intent.getStringExtra(CaptureLaunch.EXTRA_TEMPLATE).takeIf { fromHome })
         setContent {
             MetalmindTheme {
                 CaptureScreen(
@@ -138,10 +151,11 @@ class CaptureActivity : ComponentActivity() {
 
 /**
  * Cómo se llegó a la captura: con el texto de "Compartir con Metalmind"
- * ([shared]) o sin él, y directo ([direct]) o desde Inicio.
+ * ([shared]) o sin él, y directo ([direct]) o desde Inicio, donde se pudo
+ * elegir ya una plantilla ([template]).
  */
 @Stable
-private class CaptureEntry(val shared: String?, direct: Boolean) {
+private class CaptureEntry(val shared: String?, direct: Boolean, val template: String?) {
     val isShare: Boolean get() = shared != null
 
     var direct by mutableStateOf(direct)
@@ -157,6 +171,12 @@ private class CaptureEntry(val shared: String?, direct: Boolean) {
     /** Si se acaba de pedir la captura estando ya abierta. */
     fun takeAsked(): Boolean = asked.also { asked = false }
 }
+
+/** [CaptureTemplate], para que gire o reviva con la captura. */
+private val appliedSaver = listSaver<CaptureTemplate?, String?>(
+    save = { it?.run { listOf(before.text, before.name, filled.text, filled.name) }.orEmpty() },
+    restore = { if (it.isEmpty()) null else CaptureTemplate(Writing(it[0]!!, it[1]), Writing(it[2]!!, it[3])) },
+)
 
 /** Lo que pasó al guardar, ya listo para mostrar. */
 private sealed interface Outcome {
@@ -180,15 +200,29 @@ private fun CaptureScreen(
     var folder by remember { mutableStateOf(settings.folder) }
     // Los ajustes pueden haberla cambiado con la captura debajo.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { settings.folder?.let { folder = it } }
+    val initial = remember { entry.shared?.let(::Writing) ?: draft.load() }
     // Con el cursor al final, para seguir escribiendo después de lo compartido o del borrador.
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        val initial = entry.shared ?: draft.load()
-        mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
+        mutableStateOf(TextFieldValue(initial.text, TextRange(initial.text.length)))
     }
     val text = field.text
+    // El nombre del archivo, si lo pidió una plantilla; si no, sale del texto.
+    var noteName by rememberSaveable { mutableStateOf(initial.name) }
+    var applied by rememberSaveable(stateSaver = appliedSaver) { mutableStateOf(null) }
+    if (text.isEmpty() && (noteName != null || applied != null)) {
+        // Se borró todo: es otra nota.
+        SideEffect {
+            noteName = null
+            applied = null
+        }
+    }
+
+    /** Lo escrito de verdad: una plantilla puesta y sin tocar no cuenta. */
+    fun own(): Writing = Writing(field.text, noteName).let { applied?.own(it) ?: it }
+
     // Lo compartido no es el borrador: se guarda o se descarta en el momento.
     fun keepDraft() {
-        if (!entry.isShare) draft.save(field.text)
+        if (!entry.isShare) draft.save(own())
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { keepDraft() }
     // Atrás vuelve a donde se estaba: a Inicio, o fuera de la app si se abrió directo.
@@ -248,6 +282,105 @@ private fun CaptureScreen(
         }
     }
 
+    // Las plantillas: elegir una, quizá dar el nombre de la nota, y llenarla.
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    var naming by rememberSaveable { mutableStateOf<String?>(null) }
+    var pending by rememberSaveable { mutableStateOf(entry.template) }
+    var backToText by remember { mutableStateOf(false) }
+    val wrapped = stringResource(R.string.template_wrapped)
+    val undo = stringResource(R.string.undo)
+    val problemFormat = stringResource(R.string.template_problem)
+    val goneFormat = stringResource(R.string.template_gone)
+
+    fun template(name: String): String? =
+        NoteTemplate.list(tags, settings.templatesFolder).firstOrNull { it.name == name }?.let { tags.note(it.id)?.text }
+
+    fun fillTemplate(name: String, title: String?) {
+        val source = template(name) ?: return
+        val before = Triple(field, noteName, applied)
+        val base = own()
+        val filled = NoteTemplate.fill(source, title.orEmpty(), ZonedDateTime.now(), base.text)
+        noteName = title ?: base.name
+        applied = CaptureTemplate(base, Writing(filled.text, noteName))
+        field = TextFieldValue(filled.text, TextRange(filled.cursor))
+        backToText = true
+        scope.launch {
+            if (filled.problems.isNotEmpty()) {
+                val written = filled.problems.distinct().joinToString(" ")
+                snackbar.showSnackbar(problemFormat.format(written), duration = SnackbarDuration.Long)
+            }
+            if (base.text.isBlank() || field.text != filled.text) return@launch
+            // Si se sigue escribiendo, deshacer se llevaría lo nuevo: el aviso se va.
+            val typing = launch {
+                snapshotFlow { field.text }.first { it != filled.text }
+                snackbar.currentSnackbarData?.dismiss()
+            }
+            val result = snackbar.showSnackbar(wrapped, actionLabel = undo, duration = SnackbarDuration.Long)
+            typing.cancel()
+            if (result == SnackbarResult.ActionPerformed && field.text == filled.text) {
+                field = before.first
+                noteName = before.second
+                applied = before.third
+            }
+        }
+    }
+
+    fun useTemplate(name: String) {
+        val source = template(name)
+        when {
+            source == null -> scope.launch { snackbar.showSnackbar(goneFormat.format(name)) }
+            NoteTemplate.asksTitle(source) -> naming = name
+            else -> fillTemplate(name, null)
+        }
+    }
+
+    pending?.let { name ->
+        // La elegida en Inicio: su índice ya está en memoria, salvo si el sistema mató la app.
+        LaunchedEffect(search.index, search.reading) {
+            if (search.index == null || search.reading && template(name) == null) return@LaunchedEffect
+            pending = null
+            useTemplate(name)
+        }
+    }
+    if (choosing) {
+        TemplateSheet(
+            index = search.index,
+            reading = search.reading,
+            folder = settings.templatesFolder,
+            onPick = {
+                choosing = false
+                useTemplate(it)
+            },
+            onDismiss = {
+                choosing = false
+                backToText = true
+            },
+        )
+    }
+    naming?.let { name ->
+        NoteNameDialog(
+            template = name,
+            index = tags,
+            onDone = {
+                naming = null
+                fillTemplate(name, it)
+            },
+            onDismiss = {
+                naming = null
+                backToText = true
+            },
+        )
+    }
+    // Al cerrar la lista o el nombre, a escribir: cuando la ventana recupera el foco.
+    val keyboard = LocalSoftwareKeyboardController.current
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(backToText, windowFocused) {
+        if (!backToText || !windowFocused || search.openNote != null) return@LaunchedEffect
+        captureFocus.requestFocus()
+        keyboard?.show()
+        backToText = false
+    }
+
     val savedFormat = stringResource(R.string.saved)
     val writeErrorFormat = stringResource(R.string.error_write)
     val nameTakenFormat = stringResource(R.string.error_name_taken)
@@ -256,13 +389,14 @@ private fun CaptureScreen(
         if (saving || text.isBlank()) return
         saving = true
         val toSave = text
+        val name = noteName
         scope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 try {
                     // Los audios ya están en `recordings/` desde que se dejó de grabar.
-                    when (val r = Capture.save(SafNoteFolder(context.contentResolver, current), toSave, LocalDateTime.now())) {
+                    when (val r = Capture.save(SafNoteFolder(context.contentResolver, current), toSave, LocalDateTime.now(), name)) {
                         is CaptureResult.Saved -> {
-                            if (!entry.isShare) draft.saved(toSave)
+                            if (!entry.isShare) draft.saved(Writing(toSave, name))
                             Outcome.Saved(r.name)
                         }
                         is CaptureResult.NameTaken -> Outcome.Failed(nameTakenFormat.format(r.stem))
@@ -293,7 +427,11 @@ private fun CaptureScreen(
                         return@launch
                     }
                     // Solo se borra si no se escribió nada más mientras se guardaba.
-                    if (field.text == toSave) field = TextFieldValue()
+                    if (field.text == toSave) {
+                        field = TextFieldValue()
+                        noteName = null
+                        applied = null
+                    }
                     keepDraft()
                     snackbar.showSnackbar(message, duration = SnackbarDuration.Short)
                 }
@@ -327,8 +465,17 @@ private fun CaptureScreen(
                                 }
                             }
                         },
-                        title = { Text(SafNoteFolder.label(current), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        title = {
+                            Text(
+                                noteName?.let { it + NoteName.EXTENSION } ?: SafNoteFolder.label(current),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                         actions = {
+                            IconButton(onClick = { choosing = true }) {
+                                Icon(painterResource(R.drawable.ic_template), contentDescription = stringResource(R.string.template_choose))
+                            }
                             // Con dos paneles la búsqueda ya está a la izquierda.
                             VoiceButton(voice)
                             if (showSearch) {

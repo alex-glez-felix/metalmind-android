@@ -8,6 +8,9 @@ import android.content.Intent
 object CaptureLaunch {
     const val EXTRA_FROM_HOME = "desde_inicio"
 
+    /** El nombre de la plantilla con la que empieza. */
+    const val EXTRA_TEMPLATE = "plantilla"
+
     /**
      * Directo, desde fuera de Inicio: el tile, el widget y "Al abrir la app:
      * Captura". Si ya hay una captura abierta, vuelve esa con su borrador
@@ -18,9 +21,9 @@ object CaptureLaunch {
             .setAction(CaptureActivity.ACTION_CAPTURE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
-    /** Encima de Inicio: Atrás vuelve ahí. */
-    fun fromHome(context: Context): Intent =
-        Intent(context, CaptureActivity::class.java).putExtra(EXTRA_FROM_HOME, true)
+    /** Encima de Inicio: Atrás vuelve ahí. Con [template], empieza con esa plantilla. */
+    fun fromHome(context: Context, template: String? = null): Intent =
+        Intent(context, CaptureActivity::class.java).putExtra(EXTRA_FROM_HOME, true).putExtra(EXTRA_TEMPLATE, template)
 
     fun pendingIntent(context: Context): PendingIntent =
         PendingIntent.getActivity(

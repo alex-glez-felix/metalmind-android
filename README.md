@@ -10,7 +10,7 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
 
 ## Cómo se guardan las notas
 
-- **Nombre**: igual que `metalmind add`. La primera línea con letras o números, en minúsculas y con las palabras unidas por `-`, con acentos y otros alfabetos tal cual, hasta 50 caracteres sin cortar palabras: `Reunión del lunes` → `reunión-del-lunes.md`. Todo lo que no es letra o número separa palabras, así que el nombre nunca lleva `/ \ : * ? " < > |`.
+- **Nombre**: igual que `metalmind add` (salvo si una [plantilla](#plantillas) lo pide). La primera línea con letras o números, en minúsculas y con las palabras unidas por `-`, con acentos y otros alfabetos tal cual, hasta 50 caracteres sin cortar palabras: `Reunión del lunes` → `reunión-del-lunes.md`. Todo lo que no es letra o número separa palabras, así que el nombre nunca lleva `/ \ : * ? " < > |`.
 - **Sin letras ni números** (solo emoji o puntuación): la fecha y la hora, `2026-10-18-090507.md`.
 - **Si el nombre ya existe**: `idea-2.md`, `idea-3.md`, … Nunca se pisa una nota. Los nombres se comparan sin distinguir mayúsculas.
 - **Contenido**: el texto tal cual, markdown plano, sin frontmatter. Los saltos de línea del final se juntan en uno.
@@ -26,14 +26,14 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
 - **Fijadas** arriba y, debajo, las 50 notas que cambiaron hace menos: título, el principio del texto (sin frontmatter ni marcas de markdown), carpeta y fecha. Si la primera línea solo repite el título, el fragmento empieza en la siguiente.
 - **Fijar**: mantén pulsada una nota de cualquier lista, o toca la chincheta con la nota abierta. Igual para quitarla. Las fijadas se guardan en la app, por la ruta de la nota, nunca en el vault: no se sincronizan, y si la nota se renombra o se mueve hay que fijarla otra vez. Una que ya no está no se ve; si vuelve, sigue fijada.
 - **Copia en conflicto**: así se marca en las listas la copia que Syncthing guarda (`nota.sync-conflict-….md`) cuando una nota cambia en dos equipos antes de sincronizar. Con la nota abierta desde Inicio o una lista, el aviso ⚠ lleva a sus copias, y con una copia abierta, a la nota. La app no las junta ni las borra: eso se hace en el escritorio.
-- **+** abre la captura y la **lupa**, la búsqueda.
+- **+** abre la captura y la **lupa**, la búsqueda. Mantén pulsado **+** para empezar con una [plantilla](#plantillas).
 - **Panel lateral** (☰, o arrastra desde el borde):
   - **Buzón**: las notas sin tags, como en Metalmind. Las páginas de tag (`tags/<nombre>.md`) no cuentan.
   - **Todas las notas**.
   - **Carpetas**, plegables. El número y la lista incluyen las subcarpetas. Las que no tienen notas (`recordings/`, por ejemplo) no salen.
   - **Tags**, de los que están en más notas a los que menos, con las mismas reglas que las [sugerencias](#tags).
   - Tocar el encabezado de **Carpetas** o de **Tags** pliega la sección entera. La app recuerda cómo quedaron.
-  - **Ajustes**: la carpeta del vault, los [colores](#colores), el [texto](#texto-y-el-archivo-del-vault) y qué se ve **al abrir la app** desde su icono, *Inicio* o *Captura*.
+  - **Ajustes**: la carpeta del vault, la de [plantillas](#plantillas), los [colores](#colores), el [texto](#texto-y-el-archivo-del-vault) y qué se ve **al abrir la app** desde su icono, *Inicio* o *Captura*.
 - **Atrás** deshace el camino: de la nota a la lista de donde vino, de ahí a Inicio, y de Inicio afuera. Los `[[links]]` y `#tags` de una nota se deshacen uno a uno.
 
 Al abrir se ve lo que hay en la caché de la app y después se releen solo las notas que cambiaron.
@@ -41,6 +41,27 @@ Al abrir se ve lo que hay en la caché de la app y después se releen solo las n
 **La captura y Atrás.** Abierta con **+**, Atrás vuelve a Inicio. Abierta directo (widget, tile, o *Al abrir la app: Captura*), Atrás vuelve a donde estabas y la casa de arriba lleva a Inicio. Lo escrito sin guardar queda como borrador en la app y sigue ahí la próxima vez que se abre la captura; lo que llega por *Compartir* no toca ese borrador ni se guarda en él.
 
 Si sales de la app y vuelves por el icono, sigue donde la dejaste. Tras 5 minutos fuera, una captura sin nada escrito deja su lugar a la pantalla elegida en Ajustes.
+
+### Plantillas
+
+Las mismas del escritorio: notas `.md` en la carpeta `plantillas/` del vault, con subcarpetas si se quiere. Llegan al teléfono con la sincronización.
+
+- **Elegir una**: mantén pulsado **+** en Inicio, o toca la hoja en la barra de la captura. La fecha y la hora se llenan solas y el cursor queda en la primera sección vacía, como en el escritorio.
+- **El nombre**: si la plantilla usa `{{title}}`, se pide antes, y es también el nombre del archivo tal como se escribe: `Backend senior` → `Backend senior.md`, en la misma carpeta que las capturas. Mientras tanto se ve arriba. Si la plantilla no lo usa, el nombre sale del texto, como en cualquier captura.
+- **Si ya había algo escrito**, no se pierde: queda dentro de la plantilla, donde iría el cursor (como `metalmind add --template`), y se puede *Deshacer*.
+- **Cambiar de idea**: con la plantilla recién puesta, elegir otra la reemplaza, y salir sin escribir nada no la deja de borrador.
+
+| Variable | Da |
+| --- | --- |
+| `{{title}}` | El nombre de la nota |
+| `{{date}}`, `{{time}}` | `2026-10-26`, `15:30` |
+| `{{date:FORMATO}}`, `{{time:FORMATO}}` | Otra forma: `{{date:dddd D [de] MMMM}}` da `lunes 26 de octubre` |
+
+Los códigos de formato son los de [Metalmind](https://github.com/alex-glez-felix/metalmind/blob/main/docs/plantillas.md). Lo que esté mal escrito se queda tal cual, y se avisa.
+
+La carpeta se cambia en **Ajustes** → **Plantillas**: si en el escritorio cambiaste `templates_folder`, pon la misma, porque esa configuración no se sincroniza. Si en la app elegiste una subcarpeta del vault, las plantillas tienen que estar dentro de ella. Por ahora las plantillas también salen como notas en las listas y los conteos, igual que en el escritorio.
+
+La nota del día y la plantilla que pide la página de un tag no están en el teléfono.
 
 ### Tags
 
@@ -261,7 +282,7 @@ Con git funciona igual: elige la carpeta del clon (por ejemplo, la de Termux o l
 
 ## Desarrollo
 
-- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
+- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), las plantillas (`NoteTemplate`, `DateFormat`, `NoteTitle`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
 - `app/`: la app, Jetpack Compose. Lee y escribe en la carpeta con el Storage Access Framework. Cuándo hay dos paneles y cómo se mueven las flechas por la lista están en `Panes`, con tests JVM: `./gradlew :app:testDebugUnitTest`.
 
 - Editar notas que ya existen (`NoteEditor`, `NoteWriter` y `FileEditJournal` en `core`, `SafNoteFiles` en `app`): está escrito y probado, pero **ninguna pantalla lo usa todavía**. El porqué y el plan, en [docs/edicion.md](docs/edicion.md). `NoteWriterDeviceTest` lo prueba en el almacenamiento de verdad, con el shell reemplazando y borrando la nota en medio: necesita un dispositivo con la carpeta ya elegida en la app; sin ella, se salta.

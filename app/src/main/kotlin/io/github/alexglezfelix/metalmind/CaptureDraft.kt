@@ -1,6 +1,7 @@
 package io.github.alexglezfelix.metalmind
 
 import android.content.Context
+import io.github.alexglezfelix.metalmind.core.Writing
 
 /**
  * Lo escrito en la captura y todavía sin guardar, en la app. Desde que la
@@ -9,19 +10,25 @@ import android.content.Context
 class CaptureDraft(context: Context) {
     private val prefs = context.getSharedPreferences("captura", Context.MODE_PRIVATE)
 
-    fun load(): String = prefs.getString(KEY, null).orEmpty()
+    fun load() = Writing(prefs.getString(KEY, null).orEmpty(), prefs.getString(KEY_NAME, null))
 
-    fun save(text: String) {
-        if (text == load()) return
-        prefs.edit().apply { if (text.isBlank()) remove(KEY) else putString(KEY, text) }.apply()
+    fun save(writing: Writing) {
+        // Sin texto no hay nada que guardar, y el nombre solo no dice nada.
+        val kept = if (writing.text.isBlank()) Writing("") else writing
+        if (kept == load()) return
+        prefs.edit()
+            .putString(KEY, kept.text.ifEmpty { null })
+            .putString(KEY_NAME, kept.name)
+            .apply()
     }
 
-    /** [text] ya es una nota: que no vuelva a salir, aunque la captura se haya cerrado mientras se guardaba. */
-    fun saved(text: String) {
-        if (load() == text) save("")
+    /** [writing] ya es una nota: que no vuelva a salir, aunque la captura se haya cerrado mientras se guardaba. */
+    fun saved(writing: Writing) {
+        if (load().text == writing.text) save(Writing(""))
     }
 
     private companion object {
         const val KEY = "borrador"
+        const val KEY_NAME = "nombre"
     }
 }
