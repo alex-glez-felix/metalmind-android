@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import io.github.alexglezfelix.metalmind.core.IconSearch
 import io.github.alexglezfelix.metalmind.core.NoteSearch
 import io.github.alexglezfelix.metalmind.core.TablerIcon
 import io.github.alexglezfelix.metalmind.core.Tabler
@@ -47,6 +48,9 @@ private val NAMED = mapOf(
     "gris" to Color(0xFF8B8D98),
 )
 
+/** Los nombres para elegir, en el orden en que se muestran. */
+val TAG_COLORS: List<String> = NAMED.keys.toList()
+
 private val SAME = mapOf("purpura" to "morado", "violeta" to "morado", "celeste" to "cian")
 
 /**
@@ -72,6 +76,8 @@ private object TablerIcons {
 
     fun ready(name: String): ImageVector? = ready[name]
 
+    val names: List<String> get() = set.names
+
     /** `null` si el set no lo tiene. Lee y descomprime: fuera del hilo principal. */
     fun load(name: String): ImageVector? = ready[name] ?: set[name]?.let(::vector)?.also { ready[name] = it }
 
@@ -92,6 +98,9 @@ private object TablerIcons {
             }
         }.build()
 }
+
+/** Para buscar entre los íconos. Abre el set: fuera del hilo principal. */
+fun iconSearch() = IconSearch(TablerIcons.names)
 
 /**
  * Lo que va delante del nombre de un tag: su ícono o, sin uno que se pueda

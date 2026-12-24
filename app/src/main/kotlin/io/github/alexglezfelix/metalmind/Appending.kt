@@ -56,7 +56,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.alexglezfelix.metalmind.core.AppendDrafts
 import io.github.alexglezfelix.metalmind.core.AppendResult
-import io.github.alexglezfelix.metalmind.core.EditResult
 import io.github.alexglezfelix.metalmind.core.FileEditJournal
 import io.github.alexglezfelix.metalmind.core.IndexedNote
 import io.github.alexglezfelix.metalmind.core.Interrupted
@@ -250,8 +249,6 @@ fun AppendBar(state: AppendState, noteText: String, index: VaultIndex, onDone: (
     val failedBecause = stringResource(R.string.append_failed_because)
     val check = stringResource(R.string.append_check)
     val gone = stringResource(R.string.append_gone)
-    val tooBig = stringResource(R.string.append_too_big)
-    val notText = stringResource(R.string.append_not_text)
 
     fun save() {
         if (state.saving) return
@@ -275,7 +272,7 @@ fun AppendBar(state: AppendState, noteText: String, index: VaultIndex, onDone: (
                 is AppendResult.NotSaved -> result.cause?.let { failedBecause.format(it) } ?: failed
                 AppendResult.Check -> check
                 AppendResult.Gone -> gone
-                is AppendResult.NotEditable -> if (result.reason == EditResult.Reason.TooBig) tooBig else notText
+                is AppendResult.NotEditable -> notEditable(context, result.reason)
             }
             onDone(message, result == AppendResult.Saved)
         }

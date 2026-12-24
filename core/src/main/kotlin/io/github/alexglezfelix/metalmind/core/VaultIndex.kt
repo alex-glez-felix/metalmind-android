@@ -106,6 +106,46 @@ class VaultIndex private constructor(
      */
     fun knownTag(name: String): String? = tagsByKey[graph.resolve(TagName.key(name))]?.name
 
+    /** Un tag para personalizarlo; por un alias, el suyo. */
+    class TagDetails(
+        /** Como se escribe, y como se llamaría su página si no tiene. */
+        val name: String,
+        /** El id de su página, o `null` si no tiene. */
+        val pageId: String?,
+        val page: TagPage,
+        /** Si los campos de la página se pueden cambiar. */
+        val editable: Boolean,
+    )
+
+    fun tagDetails(name: String): TagDetails {
+        val key = graph.resolve(TagName.key(name))
+        val file = files.entries.filter { (_, entry) -> pageOf(entry.path)?.let(TagName::key) == key }
+            .minWithOrNull(compareBy(TagName.byteOrder) { it.value.path })
+        val shown = tagsByKey[key]?.name ?: name
+        return TagDetails(shown, file?.key, graph.pages[key] ?: TagPage(shown), file == null || TagPageEdit.canEdit(file.value.text))
+    }
+
+    /** Los nombres de la vuelta que cerrarían estos [parents] de [tag]; vacía si no la hay. */
+    fun loopWith(tag: String, parents: List<String>): List<String> =
+        graph.loopWith(graph.resolve(TagName.key(tag)), parents.map(TagName::key)).map { tagsByKey[it]?.name ?: it }
+
+    enum class AliasIssue {
+        /** Es un tag con página o el alias de otro: no se puede. */
+        Taken,
+
+        /** Ya se escribe en notas: pasan a contar como este tag. */
+        Absorbs,
+    }
+
+    /** Qué pasa si [alias] es otro nombre de [tag], y con cuál tag. */
+    fun aliasIssue(alias: String, tag: String): Pair<AliasIssue, String>? {
+        val key = graph.resolve(TagName.key(tag))
+        val wanted = TagName.key(alias)
+        if (wanted == key || graph.resolve(wanted) == key) return null
+        graph.aliasTakenBy(wanted, key)?.let { return AliasIssue.Taken to (tagsByKey[it]?.name ?: it) }
+        return tagsByKey[wanted]?.takeIf { it.notes > 0 || wanted in graph.parentKeys }?.let { AliasIssue.Absorbs to it.name }
+    }
+
     /** Un `#tag` como está escrito en una nota, con lo que dice su página; `null` si el índice no lo conoce. */
     fun tag(name: String): TagSuggestion? = tagsByKey[graph.resolve(TagName.key(name))]?.shown?.copy(name = name)
 

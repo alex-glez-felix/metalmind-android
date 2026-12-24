@@ -222,6 +222,23 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
         }
     }
 
+    /**
+     * Cambia campos de la página [note]. Lo que se estuviera editando en ella
+     * sigue en su borrador, que al guardarse se junta con esto.
+     *
+     * @throws IOException si no se pudo escribir.
+     */
+    @Synchronized
+    fun changePage(note: String, edit: NoteEdit.PageFields): SaveResult {
+        resolve(note)
+        val result = writer.save(note, edit)
+        if (result !is SaveResult.Unfinished) return result
+        val recovered = writer.recover(result.edit)
+        if (recovered == Recovery.Saved) return SaveResult.Saved
+        settle(result.edit, recovered, torn = result.cause != null)
+        return if (recovered == Recovery.NotApplied) throw result.cause ?: IOException("no se pudo escribir") else SaveResult.Changed
+    }
+
     /** Lo que cambió de [from] a [to], puesto en [onto]. Lo que no tenga dónde ir se agrega ahí cerca. */
     private fun replay(from: String, to: String, onto: String): String =
         NoteMerge.merge(NoteLines.typed(from), to, NoteLines.typed(onto)).replayed().text

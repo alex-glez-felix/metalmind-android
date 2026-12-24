@@ -157,6 +157,39 @@ class TagGraph(pages: Collection<TagPage>) {
     fun expansion(key: String): Set<String> =
         descendants(resolve(key)).flatMapTo(HashSet()) { tag -> aliases(tag).map(TagName::key) + tag }
 
+    /**
+     * La vuelta que se cerraría si [key] tuviera estos [parents]: del tag hasta
+     * él mismo, o vacía si no hay ninguna. Las que ya hay por otro lado no cuentan.
+     */
+    fun loopWith(key: String, parents: List<String>): List<String> {
+        val cameFrom = HashMap<String, String>()
+        val pending = ArrayDeque<String>()
+        for (parent in parents.map(::resolve)) {
+            if (parent == key) return listOf(key, key)
+            if (cameFrom.put(parent, key) == null) pending += parent
+        }
+        while (pending.isNotEmpty()) {
+            val at = pending.removeFirst()
+            for (next in parents(at)) {
+                if (next == key) {
+                    val path = generateSequence(at) { cameFrom[it].takeIf { from -> from != key } }.toList().reversed()
+                    return listOf(key) + path + key
+                }
+                if (next !in cameFrom) {
+                    cameFrom[next] = at
+                    pending += next
+                }
+            }
+        }
+        return emptyList()
+    }
+
+    /** El tag de quien ya es [alias], si no puede serlo de [key]: tiene página propia o lo declara otro. */
+    fun aliasTakenBy(alias: String, key: String): String? {
+        if (alias in pages && alias != key) return alias
+        return pages.values.firstOrNull { page -> page.key != key && page.aliases.any { TagName.key(it) == alias } }?.key
+    }
+
     /** Si [key] está en una vuelta de padres sin salida: ninguno de sus ancestros es raíz. */
     fun inClosedCycle(key: String): Boolean {
         val above = parents(key).flatMapTo(HashSet(), ::ancestors)
