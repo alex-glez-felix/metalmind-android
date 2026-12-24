@@ -29,6 +29,20 @@ data class IndexedNote(val id: String, val path: String, val modified: Long, val
     val title: String get() = NoteSearch.title(path)
 }
 
+/** Una nota como fila de una lista. El fragmento se calcula al pedirlo y una sola vez. */
+class NoteRow internal constructor(val id: String, val path: String, val modified: Long, excerpt: Lazy<String>) {
+    val title: String get() = NoteSearch.title(path)
+
+    /** La carpeta donde está, vacía en la raíz. */
+    val folder: String get() = path.substringBeforeLast('/', "")
+
+    /** El principio del texto (ver [NoteExcerpt]). */
+    val excerpt: String by excerpt
+}
+
+/** Inicio: las fijadas que siguen en el vault y las demás recientes. */
+class HomeNotes(val pinned: List<NoteRow>, val recent: List<NoteRow>)
+
 /**
  * Lo leído de cada nota del vault: su texto, para buscar y mostrarla, y sus
  * tags, para sugerirlos al escribir `#` y filtrar la búsqueda. Es inmutable:
@@ -47,7 +61,19 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
         val forms: Map<String, Int>,
     ) {
         /** Lo que hace falta para buscar; se calcula una vez por nota, no en cada búsqueda. */
-        val searchable: NoteSearch.Searchable by lazy { NoteSearch.Searchable(path, text, forms.keys.mapTo(HashSet(), TagName::key)) }
+        val searchable: NoteSearch.Searchable by lazy { NoteSearch.Searchable(path, text, tagKeys) }
+
+        val tagKeys: Set<String> by lazy { forms.keys.mapTo(HashSet(), TagName::key) }
+
+        val excerpt: Lazy<String> = lazy { NoteExcerpt.of(text, NoteSearch.title(path)) }
+
+        /**
+         * Sin tags, y sin ser la página de un tag (`tags/<nombre>.md`, sin
+         * subcarpetas): esas no son del buzón (05-tags §7).
+         */
+        val inInbox: Boolean
+            get() = forms.isEmpty() &&
+                !(path.substringBeforeLast('/', "") == TAG_PAGES && TagName.isValid(NoteSearch.title(path)))
     }
 
     private class Tag(val notes: Int, val name: String, val key: String)
@@ -112,6 +138,49 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
         val starts = tags.asSequence().filter { it.key.startsWith(key) }
         val contains = tags.asSequence().filter { !it.key.startsWith(key) && key in it.key }
         return (starts + contains).take(limit).map { TagSuggestion(it.name, it.notes) }.toList()
+    }
+
+    /** Todos los tags con su conteo, de más notas a menos. */
+    fun tags(): List<TagSuggestion> = tags.map { TagSuggestion(it.name, it.notes) }
+
+    /** El árbol de carpetas con notas. */
+    fun folders(): Folder = FolderTree.of(files.values.map { it.path })
+
+    val inboxCount: Int get() = files.values.count { it.inInbox }
+
+    /** Todas las notas, de la más reciente a la más vieja; con la misma fecha, por ruta. */
+    private val newestFirst: List<Map.Entry<String, Entry>> by lazy {
+        files.entries.sortedWith(
+            compareByDescending<Map.Entry<String, Entry>> { it.value.modified }
+                .thenBy(TagName.byteOrder) { it.value.path },
+        )
+    }
+
+    private fun row(note: Map.Entry<String, Entry>) =
+        NoteRow(note.key, note.value.path, note.value.modified, note.value.excerpt)
+
+    /** Las notas de [source], la más reciente primero. */
+    fun notes(source: NoteSource): List<NoteRow> {
+        val matches: (Entry) -> Boolean = when (source) {
+            NoteSource.Inbox -> { note -> note.inInbox }
+            is NoteSource.Tagged -> TagName.key(source.name).let { key -> { note -> key in note.tagKeys } }
+            is NoteSource.InFolder ->
+                if (source.path.isEmpty()) ({ true }) else ({ note -> note.path.startsWith("${source.path}/") })
+        }
+        return newestFirst.filter { matches(it.value) }.map(::row)
+    }
+
+    /**
+     * Las fijadas ([pins], rutas en el orden en que se muestran) y las [limit]
+     * más recientes de las demás. Una fijada que ya no está no sale.
+     */
+    fun home(pins: List<String>, limit: Int = 50): HomeNotes {
+        val wanted = pins.toSet()
+        val byPath = newestFirst.filter { it.value.path in wanted }.associateBy { it.value.path }
+        return HomeNotes(
+            pinned = pins.mapNotNull(byPath::get).map(::row),
+            recent = newestFirst.asSequence().filter { it.value.path !in wanted }.take(limit).map(::row).toList(),
+        )
     }
 
     /** Las notas como destino de link, de la más reciente a la más vieja. */
@@ -267,6 +336,9 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
 
         /** Más que el límite de lo que se lee de una nota: un largo mayor es basura. */
         private const val MAX_TEXT_BYTES = 8 * 1024 * 1024
+
+        /** La carpeta de las páginas de tag de Metalmind (`tags_folder` por defecto). */
+        private const val TAG_PAGES = "tags"
 
         val EMPTY = VaultIndex(emptyMap())
 
