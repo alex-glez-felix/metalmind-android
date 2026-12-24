@@ -188,7 +188,11 @@ fun EditorField(state: EditorState, onSave: () -> Unit, modifier: Modifier = Mod
             val side = (reading.padding.value * field.resources.displayMetrics.density).toInt()
             if (field.paddingLeft != side) field.setPadding(side, side / 2, side, side / 2)
         },
-        onRelease = { state.detach() },
+        onRelease = { field ->
+            // Sin el campo, el teclado se quedaría tapando lo que sigue.
+            field.context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(field.windowToken, 0)
+            state.detach()
+        },
         modifier = modifier,
     )
 }

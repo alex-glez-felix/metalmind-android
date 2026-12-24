@@ -91,7 +91,7 @@ fun NoteScreen(
     start: NoteStart? = null,
     onStarted: () -> Unit = {},
 ) {
-    val document = note?.let { rememberDocument(it.text) }
+    val document = note?.let { rememberDocument(it.id, it.text) }
     val look = LocalLook.current
     val colors = look.note
     val formulas = rememberFormulas(document, colors.text.toArgb())
@@ -257,14 +257,18 @@ fun NoteScreen(
 /** Lo que se puede pedir al abrir una nota: editarla desde el final, o agregarle algo. */
 enum class NoteStart { Edit, Append }
 
-/** La nota en bloques. Una corta, enseguida; una larga, en otro hilo, y `null` mientras tanto. */
+/**
+ * La nota [id] en bloques. Una corta, enseguida; una larga, en otro hilo: mientras
+ * tanto, `null` o, si solo cambió el texto, como estaba.
+ */
 @Composable
-private fun rememberDocument(text: String): NoteDocument? {
-    var document by remember(text) { mutableStateOf(if (text.length <= IMMEDIATE_CHARS) NoteMarkdown.parse(text) else null) }
-    LaunchedEffect(text) {
-        if (document == null) document = withContext(Dispatchers.Default) { NoteMarkdown.parse(text) }
+private fun rememberDocument(id: String, text: String): NoteDocument? {
+    val short = if (text.length <= IMMEDIATE_CHARS) remember(text) { NoteMarkdown.parse(text) } else null
+    var long by remember(id) { mutableStateOf<NoteDocument?>(null) }
+    LaunchedEffect(id, text) {
+        long = if (text.length <= IMMEDIATE_CHARS) null else withContext(Dispatchers.Default) { NoteMarkdown.parse(text) }
     }
-    return document
+    return short ?: long
 }
 
 @Composable

@@ -260,6 +260,7 @@
     <string name="editor_more">Más opciones</string>
     <string name="editor_saved">Guardada</string>
     <string name="editor_joined">Se juntó con lo que cambió en otro equipo.</string>
+    <string name="editor_unjoin">Separar</string>
     <string name="editor_undone">La nota volvió a como llegó. Lo tuyo sigue aquí, sin guardar.</string>
     <string name="editor_undo_failed">La nota ya cambió otra vez: no se deshizo.</string>
     <string name="editor_conflict">Lo mismo cambió en otro equipo. No se guardó: lo tuyo sigue en borrador.</string>
