@@ -75,12 +75,14 @@ object NoteSearch {
         return Query(terms.distinct(), tags.distinct())
     }
 
-    fun search(notes: List<Candidate>, query: Query, limit: Int): List<SearchHit> {
+    /** [expand] da todas las claves que valen por la de un tag: sus alias y los que cuelgan de él. */
+    fun search(notes: List<Candidate>, query: Query, limit: Int, expand: (String) -> Set<String> = ::setOf): List<SearchHit> {
+        val wanted = query.tags.map(expand)
         class Match(val candidate: Candidate, val rank: Int)
 
         val matches = notes.mapNotNull { candidate ->
             val note = candidate.note
-            if (!note.tags.containsAll(query.tags)) return@mapNotNull null
+            if (wanted.any { keys -> note.tags.none(keys::contains) }) return@mapNotNull null
             var inTitle = 0
             for (term in query.terms) {
                 when {

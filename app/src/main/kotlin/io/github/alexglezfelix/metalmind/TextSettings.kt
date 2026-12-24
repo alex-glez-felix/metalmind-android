@@ -130,7 +130,7 @@ private fun Preview(letters: Float, reading: Reading) {
             ) {
                 val width = constraints.maxWidth
                 val text = remember(look, width, measurer, density) {
-                    NoteTextStyle(look.note, NoteActions({}, {}, {}, {}), width, emptyMap(), look.mathScale, measurer, density)
+                    NoteTextStyle(look.note, NoteActions({}, {}, {}, {}), width, emptyMap(), look.mathScale, measurer, density, emptyMap())
                 }
                 Column { for (n in pieces.indices) NoteBlock(pieces, n, text, NoteImages(null, "")) }
             }

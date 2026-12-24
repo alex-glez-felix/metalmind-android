@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -35,6 +36,7 @@ import io.github.alexglezfelix.metalmind.core.MathSpan
 import io.github.alexglezfelix.metalmind.core.NoteLink
 import io.github.alexglezfelix.metalmind.core.RichText
 import io.github.alexglezfelix.metalmind.core.Styled
+import io.github.alexglezfelix.metalmind.core.TagName
 import io.github.alexglezfelix.metalmind.core.TagSpan
 import io.github.alexglezfelix.metalmind.core.TaskBox
 import io.github.alexglezfelix.metalmind.core.WebLink
@@ -62,6 +64,8 @@ class NoteTextStyle(
     private val mathScale: Float,
     private val measurer: TextMeasurer,
     private val density: Density,
+    /** Los tags con color propio, por [TagName.key]. */
+    private val tagColors: Map<String, Color>,
 ) {
     private val linkStyle = TextLinkStyles(SpanStyle(color = colors.link))
     private val tagStyle = TextLinkStyles(SpanStyle(color = colors.tag))
@@ -104,7 +108,10 @@ class NoteTextStyle(
         for (span in rich.spans) {
             when (span) {
                 is Styled -> addStyle(spanStyle(span.style), span.start, span.end)
-                is TagSpan -> link("tag", tagStyle, span.start, span.end) { actions.onTag(span.name) }
+                is TagSpan -> {
+                    val own = tagColors[TagName.key(span.name)]?.let { TextLinkStyles(SpanStyle(color = it)) }
+                    link("tag", own ?: tagStyle, span.start, span.end) { actions.onTag(span.name) }
+                }
                 is NoteLink -> link("link", linkStyle, span.start, span.end) { actions.onLink(span.target) }
                 is WebLink -> link("url", urlStyle, span.start, span.end) { actions.onUrl(span.url) }
                 is MathSpan -> if (span !in placed) addStyle(SpanStyle(color = colors.badFormula, fontFamily = FontFamily.Monospace), span.start, span.end)

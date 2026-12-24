@@ -76,6 +76,8 @@ class Look(
     val selection: Color? = null,
     /** Los tags fuera del texto: el panel lateral y el principio de una nota. */
     val tagMark: Color = Color.Unspecified,
+    /** Los colores con nombre que da el tema para los tags, por su nombre en español. */
+    val palette: Map<String, Color> = emptyMap(),
     /** De `h1` a `h6`, en veces el texto; `null` con los tamaños de Material. */
     val headings: List<ThemeHeading>? = null,
     /** El texto de las notas, en veces el de la app, y su interlineado; `null`, el de Material. */
@@ -204,6 +206,8 @@ class Look(
                 note = note,
                 selection = raw("ui.selection"),
                 tagMark = text("syntax.tag", listOf(background, panel, selected)),
+                palette = listOf("rojo", "naranja", "amarillo", "verde", "cian", "morado")
+                    .withIndex().associate { (n, name) -> name to ground("ui.board_color_${n + 1}") },
                 headings = theme.headings,
                 textSize = theme.textSize,
                 lineHeight = theme.lineHeight,

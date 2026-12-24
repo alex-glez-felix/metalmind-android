@@ -54,10 +54,6 @@ object TagScanner {
         return split.body
     }
 
-    /** Los `aliases:` que declara la página de un tag (05-tags §7), como están escritos y sin `#`. */
-    fun aliases(page: String): List<String> =
-        Frontmatter.split(page)?.let { values(it.yaml, "aliases") }.orEmpty().map { it.removePrefix("#") }.filter(TagName::isValid)
-
     /** El valor de una clave del primer nivel que es un solo texto, o `null`. */
     fun text(yaml: String, key: String): String? = values(yaml, key).singleOrNull()
 

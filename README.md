@@ -31,7 +31,7 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
   - **Buzón**: las notas sin tags, como en Metalmind. Las páginas de tag (`tags/<nombre>.md`) no cuentan.
   - **Todas las notas**.
   - **Carpetas**, plegables. El número y la lista incluyen las subcarpetas. Las que no tienen notas (`recordings/`, por ejemplo) no salen.
-  - **Tags**, de los que están en más notas a los que menos, con las mismas reglas que las [sugerencias](#tags). El **+** crea uno.
+  - **Tags**, de los que están en más notas a los que menos, con las mismas reglas que las [sugerencias](#tags), con su [color e ícono](#color-ícono-alias-y-padres-de-un-tag). Los que cuelgan de otro van dentro de él, plegados. El **+** crea uno.
   - **Plantillas**: tocar una empieza una nota con ella, y el **+** escribe una [plantilla nueva](#plantillas).
   - Tocar el encabezado de **Carpetas** o de **Tags** pliega la sección entera. La app recuerda cómo quedaron.
   - **Ajustes**: la carpeta del vault, la de [plantillas](#plantillas), los [colores](#colores), el [texto](#texto-y-el-archivo-del-vault) y qué se ve **al abrir la app** desde su icono, *Inicio* o *Captura*.
@@ -73,6 +73,26 @@ Sin tags, la nota cae al buzón. Para ponerle uno, escribe `#`: sobre el teclado
 Los tags salen de los `.md` de la carpeta elegida y sus subcarpetas, con las reglas de Metalmind: `#tag` al inicio de línea o tras un espacio (fuera de código y comentarios) y `tags:` del frontmatter. Para que estén todos, elige la raíz del vault. La primera vez se leen todas las notas; después la app guarda lo leído en su caché (nunca en el vault) y solo relee las que cambiaron.
 
 **Crear un tag** antes de usarlo: en el panel lateral, el **+** de *Tags*. Crea su página, `tags/<nombre>.md`, vacía como la crea el escritorio, y desde entonces el tag sale en el panel y en las sugerencias aunque no lo lleve ninguna nota. Si ya existe, con otras mayúsculas o como alias de otro, lo dice y lleva a él. Las páginas van en `tags_folder` de `.metalmind/config.yaml` si el vault la tiene (el escritorio todavía no lee esa clave: usa siempre `tags/`).
+
+#### Color, ícono, alias y padres de un tag
+
+Los dice el frontmatter de su página, el mismo que lee el escritorio. En el teléfono se ven, pero todavía no se cambian:
+
+```yaml
+---
+color: naranja          # o "#d97706", siempre entre comillas
+icon: tabler:book       # o un emoji: 🦀
+aliases: [rs, rustlang]
+parents: [lenguajes]
+---
+```
+
+- **Color**: en el panel, en las sugerencias y en los tags de las notas. Con nombre: `rojo`, `naranja`, `amarillo`, `verde`, `cian`, `azul`, `morado`, `rosa` y `gris`. Los que tiene el tema elegido salen de sus `board_color`. Si un color no se leería sobre el fondo, se aclara u oscurece lo justo. Un nombre que no está en la lista deja el color de siempre.
+- **Ícono**: en el panel, en las sugerencias y en los tags del frontmatter de una nota (en medio del texto, solo el color). Un emoji o uno de los 6257 de [Tabler](https://tabler.io/icons), `tabler:nombre`, con los rellenos como `tabler:book-filled`. Si el ícono no existe o es de otro set, se ve `#` en el panel.
+- **Alias**: `#rs` y `#rust` son el mismo tag en las listas, los conteos y la búsqueda. Al escribir `#rs` se ofrece *#rust (rs)* y se escribe `#rust`. No aplica un alias que tiene página propia o que declaran dos tags.
+- **Padres**: `#lenguajes` trae también las notas de `#rust` y las de lo que cuelgue de él. En el panel, un tag con varios padres sale bajo cada uno, y una vuelta (`a` dentro de `b` dentro de `a`) se corta donde se repite.
+
+Con el YAML roto, la página solo dice que el tag existe. Buscar un `#tag` no trae páginas de tag; buscar por su texto, sí.
 
 ### Links
 
@@ -287,7 +307,7 @@ Con git funciona igual: elige la carpeta del clon (por ejemplo, la de Termux o l
 
 ## Desarrollo
 
-- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), las plantillas (`NoteTemplate`, `DateFormat`, `NoteTitle`), crear tags y plantillas sin pisar (`NewFile`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
+- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, sus páginas y de quién cuelga cada uno (`TagPage`, `TagGraph`), los íconos (`Tabler`, el mismo archivo que trae el escritorio), las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), las plantillas (`NoteTemplate`, `DateFormat`, `NoteTitle`), crear tags y plantillas sin pisar (`NewFile`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
 - `app/`: la app, Jetpack Compose. Lee y escribe en la carpeta con el Storage Access Framework. Cuándo hay dos paneles y cómo se mueven las flechas por la lista están en `Panes`, con tests JVM: `./gradlew :app:testDebugUnitTest`.
 
 - Editar notas que ya existen (`NoteEditor`, `NoteWriter` y `FileEditJournal` en `core`, `SafNoteFiles` en `app`): está escrito y probado, pero **ninguna pantalla lo usa todavía**. El porqué y el plan, en [docs/edicion.md](docs/edicion.md). `NoteWriterDeviceTest` lo prueba en el almacenamiento de verdad, con el shell reemplazando y borrando la nota en medio: necesita un dispositivo con la carpeta ya elegida en la app; sin ella, se salta.
@@ -313,4 +333,4 @@ En logcat, `Whisper` dice cuántos hilos usa, si ggml está optimizado y qué in
 
 Sin esos archivos, `WhisperDeviceTest` se salta. `VoiceRecordingsDeviceTest` comprueba el m4a y, si la app ya tiene carpeta elegida, que el audio llegue a `recordings/` sin pisar otro, que, sin carpeta, espere en la app y pase después, y que se rescate lo que dejó una grabación cortada. El micrófono del emulador no recibe audio del anfitrión con PipeWire, por eso la prueba usa un WAV en lugar del micrófono; lo demás (VoiceSession, JNI, whisper) es lo mismo que en la app.
 
-Licencia: GPL-3.0. whisper.cpp y ggml son MIT; los modelos de Whisper, MIT (OpenAI). RaTeX es MIT, y las fuentes de KaTeX que trae, SIL OFL 1.1. snakeyaml-engine es Apache-2.0.
+Licencia: GPL-3.0. whisper.cpp y ggml son MIT; los modelos de Whisper, MIT (OpenAI). RaTeX es MIT, y las fuentes de KaTeX que trae, SIL OFL 1.1. snakeyaml-engine es Apache-2.0. Los íconos de los tags son de Tabler Icons, MIT; su licencia va en la app (`tabler.LICENSE`).

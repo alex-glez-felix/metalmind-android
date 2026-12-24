@@ -8,6 +8,7 @@ import org.snakeyaml.engine.v2.exceptions.YamlEngineException
 import org.snakeyaml.engine.v2.nodes.MappingNode
 import org.snakeyaml.engine.v2.nodes.Node
 import org.snakeyaml.engine.v2.nodes.ScalarNode
+import org.snakeyaml.engine.v2.nodes.SequenceNode
 import org.snakeyaml.engine.v2.nodes.Tag
 import org.snakeyaml.engine.v2.schema.CoreSchema
 import java.util.Optional
@@ -34,6 +35,14 @@ internal class YamlNode private constructor(private val node: Node) {
 
     val isNull: Boolean get() = node.tag == Tag.NULL
     val isMap: Boolean get() = node is MappingNode
+
+    val isList: Boolean get() = node is SequenceNode
+
+    /** Los textos de una lista, o el único si no es una lista; lo vacío y lo que no es un texto no sale. */
+    fun texts(): List<String> = when (node) {
+        is SequenceNode -> node.value.map(::YamlNode)
+        else -> listOf(this)
+    }.mapNotNull { (it.node as? ScalarNode)?.takeIf { _ -> !it.isNull }?.value }
 
     /** Si es texto y no un número, un booleano u otra cosa. */
     val isText: Boolean get() = node is ScalarNode && node.tag == Tag.STR

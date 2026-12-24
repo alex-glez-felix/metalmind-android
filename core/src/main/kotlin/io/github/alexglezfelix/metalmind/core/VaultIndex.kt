@@ -15,8 +15,18 @@ import java.util.concurrent.ConcurrentHashMap
  */
 data class NoteFile(val id: String, val modified: Long, val size: Long, val path: String = id)
 
-/** Un tag para sugerir: su forma más usada y en cuántas notas está. */
-data class TagSuggestion(val name: String, val notes: Int)
+/**
+ * Un tag: su forma más usada, en cuántas notas está (él, sus alias o los que
+ * cuelgan de él) y lo que dice su página. [alias] es el nombre por el que se
+ * encontró, si no es el suyo.
+ */
+data class TagSuggestion(
+    val name: String,
+    val notes: Int,
+    val color: TagColor? = null,
+    val icon: TagIcon? = null,
+    val alias: String? = null,
+)
 
 /**
  * Una nota para sugerir al escribir `[[`: su [title], la carpeta donde está
@@ -82,41 +92,29 @@ class VaultIndex private constructor(
     /** Sin tags, y sin ser la página de un tag: esas no son del buzón. */
     private fun inInbox(entry: Entry) = entry.forms.isEmpty() && pageOf(entry.path) == null
 
-    /** La página de cada tag, por su clave. Con dos de la misma, vale la primera en orden de bytes. */
-    private val pages: Map<String, Entry> by lazy {
-        val found = LinkedHashMap<String, Entry>()
-        for (entry in files.values.sortedWith(compareBy(TagName.byteOrder) { it.path })) {
-            pageOf(entry.path)?.let { found.putIfAbsent(TagName.key(it), entry) }
-        }
-        found
-    }
-
-    /**
-     * De qué tag es otro nombre cada alias que aplica, por sus claves: no el que
-     * tiene página propia ni el que declaran varias (05-tags §7).
-     */
-    private val aliasOf: Map<String, String> by lazy {
-        val owners = HashMap<String, MutableSet<String>>()
-        for ((tag, page) in pages) {
-            for (alias in TagScanner.aliases(page.text)) {
-                val key = TagName.key(alias)
-                if (key !in pages) owners.getOrPut(key, ::HashSet) += tag
-            }
-        }
-        owners.filterValues { it.size == 1 }.mapValues { it.value.single() }
+    /** Lo que dicen las páginas. Con dos del mismo tag, vale la primera en orden de bytes. */
+    private val graph: TagGraph by lazy {
+        TagGraph(
+            files.values.sortedWith(compareBy(TagName.byteOrder) { it.path })
+                .mapNotNull { entry -> pageOf(entry.path)?.let { TagPage.of(it, entry.text) } },
+        )
     }
 
     /**
      * El tag que ya se llama [name], con otras mayúsculas o como alias suyo,
      * escrito como se muestra; `null` si no hay ninguno.
      */
-    fun knownTag(name: String): String? {
-        val key = TagName.key(name)
-        val tag = aliasOf[key] ?: key
-        return tags.firstOrNull { it.key == tag }?.name
+    fun knownTag(name: String): String? = tagsByKey[graph.resolve(TagName.key(name))]?.name
+
+    /** Un `#tag` como está escrito en una nota, con lo que dice su página; `null` si el índice no lo conoce. */
+    fun tag(name: String): TagSuggestion? = tagsByKey[graph.resolve(TagName.key(name))]?.shown?.copy(name = name)
+
+    private class Tag(val shown: TagSuggestion, val key: String) {
+        val notes: Int get() = shown.notes
+        val name: String get() = shown.name
     }
 
-    private class Tag(val notes: Int, val name: String, val key: String)
+    private val tagsByKey: Map<String, Tag> by lazy { tags.associateBy { it.key } }
 
     /** Una nota como destino de link: su ruta sin `.md` tal cual y en [linkKey], y su título plegado. */
     private class LinkName(val modified: Long, val path: String, val key: String) {
@@ -149,25 +147,30 @@ class VaultIndex private constructor(
         val forms = HashMap<String, HashMap<String, Int>>()
         // Un tag con página existe aunque ninguna nota lo lleve, y el nombre de su
         // página cuenta como una forma más. Lo que diga la página no suma.
-        for ((key, page) in pages) {
-            notes[key] = 0
-            forms.getOrPut(key, ::HashMap).merge(pageOf(page.path)!!, 1, Int::plus)
+        for (page in graph.pages.values) {
+            notes[page.key] = 0
+            forms.getOrPut(page.key, ::HashMap).merge(page.name, 1, Int::plus)
         }
+        // Y uno que solo nombra el `parents` de otro, para agruparlos.
+        for (key in graph.parentKeys) notes.putIfAbsent(key, 0)
+        val lifted = HashMap<String, Set<String>>()
         for (entry in files.values) {
             if (pageOf(entry.path) != null) continue
-            val keys = HashSet<String>()
+            // Una nota suma una vez a sus tags y a todos de los que cuelgan.
+            val counted = HashSet<String>()
             for ((form, count) in entry.forms) {
                 val key = TagName.key(form)
-                keys += key
-                forms.getOrPut(key, ::HashMap).merge(form, count, Int::plus)
+                counted += lifted.getOrPut(key) { graph.ancestors(graph.resolve(key)) }
+                if (!graph.isAlias(key)) forms.getOrPut(key, ::HashMap).merge(form, count, Int::plus)
             }
-            for (key in keys) notes.merge(key, 1, Int::plus)
+            for (key in counted) notes.merge(key, 1, Int::plus)
         }
         notes.map { (key, count) ->
-            val name = forms.getValue(key).entries
-                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy(TagName.byteOrder) { it.key })
-                .first().key
-            Tag(count, name, key)
+            val name = forms[key]?.entries
+                ?.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy(TagName.byteOrder) { it.key })
+                ?.first()?.key ?: graph.parentSpelling(key) ?: key
+            val page = graph.pages[key]
+            Tag(TagSuggestion(name, count, page?.color, page?.icon), key)
         }.sortedWith(
             compareByDescending<Tag> { it.notes }
                 .thenBy(TagName.byteOrder) { it.name.lowercase(Locale.ROOT) }
@@ -177,18 +180,48 @@ class VaultIndex private constructor(
 
     /**
      * Los tags que siguen a [prefix] (lo escrito tras el `#`), con la misma
-     * identidad que los tags: `ru` sugiere `Rust`. Primero los que empiezan
-     * así, después los que lo contienen; vacío, los más usados.
+     * identidad que los tags: `ru` sugiere `Rust`, y `rs` también si es alias
+     * suyo. Primero los que empiezan así, después los que lo contienen; vacío,
+     * los más usados.
      */
     fun suggestions(prefix: String, limit: Int = 20): List<TagSuggestion> {
         val key = TagName.key(prefix)
-        val starts = tags.asSequence().filter { it.key.startsWith(key) }
-        val contains = tags.asSequence().filter { !it.key.startsWith(key) && key in it.key }
-        return (starts + contains).take(limit).map { TagSuggestion(it.name, it.notes) }.toList()
+        fun matching(matches: (String) -> Boolean) = tags.asSequence().mapNotNull { tag ->
+            if (matches(tag.key)) return@mapNotNull tag to tag.shown
+            graph.aliases(tag.key).firstOrNull { matches(TagName.key(it)) }?.let { tag to tag.shown.copy(alias = it) }
+        }
+        return (matching { it.startsWith(key) } + matching { key in it }).distinctBy { it.first.key }.take(limit).map { it.second }.toList()
     }
 
-    /** Todos los tags con su conteo, de más notas a menos. */
-    fun tags(): List<TagSuggestion> = tags.map { TagSuggestion(it.name, it.notes) }
+    /** Todos los tags con su conteo, de más notas a menos. Un alias no sale aparte: es su tag. */
+    fun tags(): List<TagSuggestion> = tags.map { it.shown }
+
+    /** Los colores que dan las páginas, por la clave de cada nombre y de cada alias, para pintar un `#tag` en una nota. */
+    fun tagColors(): Map<String, TagColor> = buildMap {
+        for (page in graph.pages.values) {
+            val color = page.color ?: continue
+            for (name in graph.aliases(page.key) + page.name) put(TagName.key(name), color)
+        }
+    }
+
+    /**
+     * Los tags del panel lateral: arriba los que no cuelgan de ninguno y, bajo
+     * cada uno de los [open] (por su [TagRow.path]), sus hijos. De más notas a
+     * menos en cada nivel.
+     */
+    fun tagRows(open: Set<String>): List<TagRow> = buildList {
+        val order = HashMap<String, Int>().apply { tags.forEachIndexed { n, tag -> put(tag.key, n) } }
+        fun branch(tag: Tag, above: List<String>) {
+            val path = (above + tag.key).joinToString("/")
+            val cycle = tag.key in above
+            val children = if (cycle) emptyList() else graph.children(tag.key).mapNotNull(tagsByKey::get)
+            val isOpen = if (children.isEmpty()) null else path in open
+            add(TagRow(path, tag.shown, above.size, isOpen, cycle))
+            if (isOpen == true) for (child in children.sortedBy { order[it.key] }) branch(child, above + tag.key)
+        }
+        // En una vuelta sin salida ninguno es raíz: salen todos, o desaparecerían.
+        for (tag in tags) if (graph.parents(tag.key).isEmpty() || graph.inClosedCycle(tag.key)) branch(tag, emptyList())
+    }
 
     /** El árbol de carpetas con notas. */
     fun folders(): Folder = FolderTree.of(files.values.map { it.path })
@@ -210,7 +243,9 @@ class VaultIndex private constructor(
     fun notes(source: NoteSource): List<NoteRow> {
         val matches: (Entry) -> Boolean = when (source) {
             NoteSource.Inbox -> ::inInbox
-            is NoteSource.Tagged -> TagName.key(source.name).let { key -> { note -> key in note.tagKeys && pageOf(note.path) == null } }
+            is NoteSource.Tagged -> graph.expansion(TagName.key(source.name)).let { keys ->
+                { note -> note.tagKeys.any(keys::contains) && pageOf(note.path) == null }
+            }
             is NoteSource.InFolder ->
                 if (source.path.isEmpty()) ({ true }) else ({ note -> note.path.startsWith("${source.path}/") })
         }
@@ -295,13 +330,20 @@ class VaultIndex private constructor(
         return note.path
     }
 
-    /** Las notas que coinciden con [query] (ver [NoteSearch]), las mejores primero. */
-    fun search(query: String, limit: Int = 50): List<SearchHit> =
-        NoteSearch.search(
-            files.entries.map { (id, entry) -> NoteSearch.Candidate(id, entry.modified, entry.searchable) },
-            NoteSearch.parse(query),
+    /**
+     * Las notas que coinciden con [query] (ver [NoteSearch]), las mejores
+     * primero. Con un `#tag` son las mismas que en su lista: sin páginas de tag.
+     */
+    fun search(query: String, limit: Int = 50): List<SearchHit> {
+        val parsed = NoteSearch.parse(query)
+        return NoteSearch.search(
+            files.entries.filter { parsed.tags.isEmpty() || pageOf(it.value.path) == null }
+                .map { (id, entry) -> NoteSearch.Candidate(id, entry.modified, entry.searchable) },
+            parsed,
             limit,
+            graph::expansion,
         )
+    }
 
     fun note(id: String): IndexedNote? = files[id]?.let { IndexedNote(id, it.path, it.modified, it.text) }
 

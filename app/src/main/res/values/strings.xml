@@ -206,6 +206,7 @@
     <string name="tag_is_alias">%1$s es otro nombre de #%2$s.</string>
     <string name="tag_windows">Windows no admite un archivo con ese nombre: su página no se sincronizará ahí.</string>
     <string name="tag_go">Ver #%1$s</string>
+    <string name="tag_with_alias">#%1$s (%2$s)</string>
     <string name="tag_created">Tag creado: #%1$s</string>
     <string name="create">Crear</string>
     <string name="cancel">Cancelar</string>
