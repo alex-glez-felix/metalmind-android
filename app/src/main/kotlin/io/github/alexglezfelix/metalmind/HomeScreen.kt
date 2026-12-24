@@ -254,7 +254,8 @@ private fun VaultBrowser(
                 pins = pins,
                 snackbar = snackbar,
                 onBack = ::back,
-                onTag = { stack = stack.open(Place.Notes(NoteSource.Tagged(it))) },
+                // Por su alias lleva al tag, con el nombre del tag.
+                onTag = { stack = stack.open(Place.Notes(NoteSource.Tagged(vault.index?.knownTag(it) ?: it))) },
                 onLink = { target ->
                     val note = vault.index?.resolve(target)
                     if (note != null) {

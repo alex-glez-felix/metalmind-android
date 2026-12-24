@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -56,6 +57,7 @@ import io.github.alexglezfelix.metalmind.core.IndexedNote
 import io.github.alexglezfelix.metalmind.core.NoteDocument
 import io.github.alexglezfelix.metalmind.core.NoteMarkdown
 import io.github.alexglezfelix.metalmind.core.TagScanner
+import io.github.alexglezfelix.metalmind.core.TagSuggestion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -83,6 +85,11 @@ fun NoteScreen(
     val colors = look.note
     val formulas = rememberFormulas(document, colors.text.toArgb())
     val links = rememberBacklinks(vault.index, note?.id)
+    // El índice cambia más que los colores: con los mismos, la nota no se vuelve a armar.
+    val pageColors = remember(vault.index) { vault.index?.tagColors().orEmpty() }
+    val tagColors = remember(pageColors, look) {
+        buildMap { for ((tag, color) in pageColors) look.tagColor(color)?.let { put(tag, it) } }
+    }
     val list = rememberLazyListState()
     val pieces = remember(document) { document?.let { notePieces(it.blocks) }.orEmpty() }
     // Dónde está cada bloque en la lista, que empieza con los tags.
@@ -141,10 +148,10 @@ fun NoteScreen(
         if (document == null || formulas == null) return@Scaffold
         BoxWithConstraints(Modifier.padding(padding)) {
             val width = constraints.maxWidth - with(LocalDensity.current) { (LocalReading.current.padding * 2).roundToPx() }
-            val text = rememberNoteText(look, width, formulas, onTag, followLink, snackbar)
+            val text = rememberNoteText(look, tagColors, width, formulas, onTag, followLink, snackbar)
             NoteBody(
                 pieces = pieces,
-                tags = remember(note.text) { frontmatterTags(note.text) },
+                tags = remember(note.text, vault.index) { frontmatterTags(note.text).map { vault.index?.tag(it) ?: TagSuggestion(it, 0) } },
                 list = list,
                 text = text,
                 images = remember(vault.images, note.path) { NoteImages(vault.images, note.path) },
@@ -169,6 +176,7 @@ private fun rememberDocument(text: String): NoteDocument? {
 @Composable
 private fun rememberNoteText(
     look: Look,
+    tagColors: Map<String, Color>,
     width: Int,
     formulas: Formulas,
     onTag: (String) -> Unit,
@@ -196,15 +204,16 @@ private fun rememberNoteText(
     }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    return remember(look, width, formulas, measurer, density) {
-        NoteTextStyle(look.note, NoteActions({ tag(it) }, { link(it) }, { url(it) }, { copy(it) }), width, formulas, look.mathScale, measurer, density)
+    return remember(look, tagColors, width, formulas, measurer, density) {
+        val actions = NoteActions({ tag(it) }, { link(it) }, { url(it) }, { copy(it) })
+        NoteTextStyle(look.note, actions, width, formulas, look.mathScale, measurer, density, tagColors)
     }
 }
 
 @Composable
 private fun NoteBody(
     pieces: List<NotePiece>,
-    tags: List<String>,
+    tags: List<TagSuggestion>,
     list: LazyListState,
     text: NoteTextStyle,
     images: NoteImages,
@@ -227,13 +236,21 @@ private fun NoteBody(
 }
 
 @Composable
-private fun NoteTags(tags: List<String>, onTag: (String) -> Unit) {
+private fun NoteTags(tags: List<TagSuggestion>, onTag: (String) -> Unit) {
     if (tags.isEmpty()) return
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (tag in tags) SuggestionChip(onClick = { onTag(tag) }, label = { Text("#$tag", color = LocalLook.current.tagMark) })
+        val look = LocalLook.current
+        for (tag in tags) {
+            val color = look.tagColor(tag.color) ?: look.tagMark
+            SuggestionChip(
+                onClick = { onTag(tag.name) },
+                icon = tag.icon?.let { { TagMark(it, color) } },
+                label = { Text("#${tag.name}", color = color) },
+            )
+        }
     }
 }
 

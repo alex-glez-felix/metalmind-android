@@ -52,17 +52,19 @@ import io.github.alexglezfelix.metalmind.core.FolderTree
 import io.github.alexglezfelix.metalmind.core.NoteSource
 import io.github.alexglezfelix.metalmind.core.NoteTemplate
 import io.github.alexglezfelix.metalmind.core.Place
-import io.github.alexglezfelix.metalmind.core.TagSuggestion
 import io.github.alexglezfelix.metalmind.core.TemplateItem
 import io.github.alexglezfelix.metalmind.core.VaultIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Lo que cuenta el panel, sacado del índice de una vez. */
-private class DrawerCounts(val folders: Folder, val tags: List<TagSuggestion>, val templates: List<TemplateItem>, val inbox: Int)
+private class DrawerCounts(val index: VaultIndex, val folders: Folder, val templates: List<TemplateItem>, val inbox: Int)
 
 /** Sangría por nivel de carpeta. */
 private val INDENT = 16.dp
+
+/** Hasta dónde se sangra un tag: más adentro, el nombre no cabría. */
+private const val MAX_INDENT = 6
 
 /** El panel lateral: a dónde se puede ir en el vault. */
 @Composable
@@ -82,10 +84,13 @@ fun HomeDrawer(
     LaunchedEffect(index, templatesFolder) {
         if (index == null) return@LaunchedEffect
         counts = withContext(Dispatchers.Default) {
-            DrawerCounts(index.folders(), index.tags(), NoteTemplate.list(index, templatesFolder), index.inboxCount)
+            // Contar los tags es lo que cuesta; después, abrir y cerrar es enseguida.
+            index.tags()
+            DrawerCounts(index, index.folders(), NoteTemplate.list(index, templatesFolder), index.inboxCount)
         }
     }
     var open by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var openTags by rememberSaveable { mutableStateOf(listOf<String>()) }
     val context = LocalContext.current
     val settings = remember { VaultSettings(context.applicationContext) }
     var closed by remember { mutableStateOf(settings.closedSections) }
@@ -99,6 +104,9 @@ fun HomeDrawer(
     val source = (current as? Place.Notes)?.source
     val shown = counts
     val folders = remember(shown, open) { shown?.let { FolderTree.rows(it.folders, open.toSet()) }.orEmpty() }
+
+    val tags = remember(shown, openTags) { shown?.index?.tagRows(openTags.toSet()).orEmpty() }
+    val look = LocalLook.current
 
     ModalDrawerSheet {
         Text(
@@ -141,14 +149,24 @@ fun HomeDrawer(
                     onToggle = { open = if (row.open == true) open - row.folder.path else open + row.folder.path },
                 )
             }
-            val tags = shown?.tags.orEmpty()
             // Aunque no haya ninguno: aquí se crean.
             if (shown != null) item { Section(DrawerSection.Tags, R.string.tags, DrawerAdd(R.string.tag_new, onNewTag)) }
-            items(if (DrawerSection.Tags in closed) emptyList() else tags, key = { "tag:${it.name}" }) { tag ->
-                val target = NoteSource.Tagged(tag.name)
-                DrawerItem(tag.name, tag.notes, selected = source == target, onClick = { onSource(target) }) {
-                    Text("#", style = MaterialTheme.typography.titleMedium, color = LocalLook.current.tagMark)
-                }
+            items(if (DrawerSection.Tags in closed) emptyList() else tags, key = { "tag:${it.path}" }) { row ->
+                val target = NoteSource.Tagged(row.tag.name)
+                val color = look.tagColor(row.tag.color)
+                DrawerItem(
+                    row.tag.name,
+                    row.tag.notes,
+                    selected = source == target,
+                    onClick = { onSource(target) },
+                    modifier = Modifier.padding(start = INDENT * minOf(row.depth, MAX_INDENT)),
+                    color = color ?: Color.Unspecified,
+                    trailing = row.open?.let { isOpen ->
+                        {
+                            FoldButton(row.tag.name, isOpen) { openTags = if (isOpen) openTags - row.path else openTags + row.path }
+                        }
+                    },
+                ) { TagMark(row.tag.icon, color ?: look.tagMark) }
             }
             if (shown != null) {
                 item { Section(DrawerSection.Templates, R.string.templates, DrawerAdd(R.string.template_new, onNewTemplate)) }
@@ -230,17 +248,25 @@ private fun FolderItem(row: FolderRow, selected: Boolean, onClick: () -> Unit, o
         onClick = onClick,
         modifier = Modifier.padding(start = INDENT * row.depth),
     ) {
-        val open = row.open ?: return@DrawerItem
-        IconButton(onClick = onToggle) {
-            Icon(
-                if (open) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = stringResource(if (open) R.string.close_folder else R.string.open_folder, row.folder.name),
-            )
-        }
+        FoldButton(row.folder.name, open = row.open ?: return@DrawerItem, onToggle)
     }
 }
 
-/** Una fila del panel: lo que va en [leading] ocupa siempre lo mismo, para que los nombres queden alineados. */
+/** La flecha que despliega lo que cuelga de una fila. */
+@Composable
+private fun FoldButton(name: String, open: Boolean, onToggle: () -> Unit) {
+    IconButton(onClick = onToggle) {
+        Icon(
+            if (open) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = stringResource(if (open) R.string.close_folder else R.string.open_folder, name),
+        )
+    }
+}
+
+/**
+ * Una fila del panel: lo que va en [leading] ocupa siempre lo mismo, para que
+ * los nombres queden alineados. Con [trailing], un botón al final.
+ */
 @Composable
 private fun DrawerItem(
     label: String,
@@ -248,6 +274,8 @@ private fun DrawerItem(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    trailing: @Composable (() -> Unit)? = null,
     leading: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -260,12 +288,13 @@ private fun DrawerItem(
             .clip(CircleShape)
             .background(if (selected) colors.secondaryContainer else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(end = 16.dp),
+            .padding(end = if (trailing == null) 16.dp else 0.dp),
     ) {
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { leading() }
         Text(
             label,
             style = MaterialTheme.typography.bodyLarge,
+            color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -278,5 +307,6 @@ private fun DrawerItem(
                 modifier = Modifier.padding(start = 12.dp),
             )
         }
+        trailing?.invoke()
     }
 }

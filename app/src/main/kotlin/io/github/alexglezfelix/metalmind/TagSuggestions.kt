@@ -12,12 +12,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.alexglezfelix.metalmind.core.TagSuggestion
 
 /** La fila de tags sobre el teclado mientras se escribe un `#tag`. */
 @Composable
 fun TagSuggestions(suggestions: List<TagSuggestion>, onPick: (TagSuggestion) -> Unit) {
+    val look = LocalLook.current
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(
             modifier = Modifier
@@ -27,9 +30,18 @@ fun TagSuggestions(suggestions: List<TagSuggestion>, onPick: (TagSuggestion) -> 
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             for (suggestion in suggestions) {
+                val color = look.tagColor(suggestion.color)
+                val alias = suggestion.alias
                 SuggestionChip(
                     onClick = { onPick(suggestion) },
-                    label = { Text("#${suggestion.name}") },
+                    icon = suggestion.icon?.let { { TagMark(it, color ?: MaterialTheme.colorScheme.onSurfaceVariant) } },
+                    label = {
+                        Text(
+                            // Se escribió un alias: que se vea por qué sale este.
+                            if (alias == null) "#${suggestion.name}" else stringResource(R.string.tag_with_alias, suggestion.name, alias),
+                            color = color ?: Color.Unspecified,
+                        )
+                    },
                 )
             }
         }
