@@ -26,6 +26,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # La imagen del runner cambia de versión de CMake y de NDK sin avisar, y
+      # Gradle no baja solo la de CMake: aquí van las de app/build.gradle.kts.
+      - name: CMake y NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.31.6" "ndk;27.3.13750724" > /dev/null
+
       - name: Build, tests y lint
         run: ./gradlew assembleDebug test lint --console=plain
 
