@@ -121,6 +121,7 @@ fun EditorScreen(
         }
     }
 
+    // `{ leave() }` y no `::leave`: Compose da por iguales dos `::leave` aunque capturen otras cosas.
     // Con lo escrito solo en la pantalla no se cierra, por mucho que se pida.
     var stuck by remember(session) { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
@@ -145,7 +146,7 @@ fun EditorScreen(
             Editing.tell(session.note, result)
         }
     }
-    BackHandler(onBack = ::leave)
+    BackHandler(onBack = { leave() })
     if (stuck) {
         val clipboard = LocalClipboardManager.current
         AlertDialog(
@@ -282,7 +283,7 @@ fun EditorScreen(
             topBar = {
                 if (!short) TopAppBar(
                     navigationIcon = {
-                        IconButton(onClick = ::leave) {
+                        IconButton(onClick = { leave() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                         }
                     },
@@ -325,7 +326,7 @@ fun EditorScreen(
                 )
             },
         ) { padding ->
-            EditorField(session.field, onSave = ::save, Modifier.padding(padding).fillMaxSize())
+            EditorField(session.field, onSave = { save() }, Modifier.padding(padding).fillMaxSize())
         }
     }
 }
