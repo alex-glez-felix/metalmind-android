@@ -42,6 +42,9 @@ class NoteLines(val bom: Boolean, val lines: List<NoteLine>) {
             return NoteLines(bom, split(text)).takeIf { it.bytes().contentEquals(note) }
         }
 
+        /** Lo que se está escribiendo, tal cual: a medio emoji no hay bytes que lo digan. */
+        fun typed(text: String) = NoteLines(false, split(text))
+
         private fun split(text: String): List<NoteLine> = buildList {
             var start = 0
             while (true) {

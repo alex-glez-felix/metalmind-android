@@ -4,6 +4,7 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import kotlin.random.Random
 
@@ -46,13 +47,14 @@ interface NoteDrafts {
 /** Un archivo por borrador en [dir]: en la app, nunca en el vault ni en la caché. */
 class FileNoteDrafts(private val dir: File) : NoteDrafts {
     @Synchronized
-    override fun load(note: String): NoteDraft? = read(file(note)) { name, size ->
+    override fun load(note: String): NoteDraft? = read(file(note)) { format, name, size ->
         fun part() = ByteArray(readInt().also { if (it !in 0..size) throw IOException("una parte de $it bytes") }).also(::readFully)
         val cursor = readInt()
         val ask = readBoolean()
         val version = readLong()
         val base = part()
-        NoteDraft(name, base, String(part()), cursor, ask, version)
+        val text = part().let { if (format == UTF8) String(it) else ByteBuffer.wrap(it).asCharBuffer().toString() }
+        NoteDraft(name, base, text, cursor, ask, version)
     }
 
     @Synchronized
@@ -68,7 +70,9 @@ class FileNoteDrafts(private val dir: File) : NoteDrafts {
             out.writeInt(draft.cursor)
             out.writeBoolean(draft.ask)
             out.writeLong(draft.version)
-            for (part in listOf(draft.base, draft.text.toByteArray())) {
+            // El texto, en sus propios caracteres: en UTF-8 medio emoji no se puede escribir.
+            val text = ByteBuffer.allocate(draft.text.length * 2).apply { asCharBuffer().put(draft.text) }.array()
+            for (part in listOf(draft.base, text)) {
                 out.writeInt(part.size)
                 out.write(part)
             }
@@ -84,12 +88,13 @@ class FileNoteDrafts(private val dir: File) : NoteDrafts {
 
     @Synchronized
     override fun notes(): Set<String> =
-        dir.listFiles().orEmpty().filter { it.name.endsWith(SUFFIX) }.mapNotNullTo(LinkedHashSet()) { file -> read(file) { name, _ -> name } }
+        dir.listFiles().orEmpty().filter { it.name.endsWith(SUFFIX) }.mapNotNullTo(LinkedHashSet()) { file -> read(file) { _, name, _ -> name } }
 
     /** `null` si no hay o está roto: se escribe entero o nada, así que no lo dejó la app. */
-    private fun <T> read(file: File, body: DataInputStream.(note: String, size: Long) -> T): T? = try {
+    private fun <T> read(file: File, body: DataInputStream.(format: Int, note: String, size: Long) -> T): T? = try {
         if (!file.isFile) null else DataInputStream(file.inputStream().buffered()).use { input ->
-            if (input.readInt() != FORMAT) null else input.body(input.readUTF(), file.length())
+            val format = input.readInt()
+            if (format !in UTF8..FORMAT) null else input.body(format, input.readUTF(), file.length())
         }
     } catch (_: IOException) {
         null
@@ -101,7 +106,9 @@ class FileNoteDrafts(private val dir: File) : NoteDrafts {
     }
 
     private companion object {
-        const val FORMAT = 2
+        /** El de antes, con el texto en UTF-8: puede quedar alguno. */
+        const val UTF8 = 2
+        const val FORMAT = 3
         const val SUFFIX = ".borrador"
     }
 }
