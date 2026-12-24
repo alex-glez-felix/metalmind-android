@@ -296,10 +296,13 @@ private suspend fun LazyListState.showLine(line: Int, document: NoteDocument, pl
     scrollToItem(item, ((at - item) * size).toInt())
 }
 
+/** Dónde empieza el renglón [line]; si está vacío, el siguiente que no. */
 private fun lineStart(text: String, line: Int): Int {
     var at = 0
     repeat(line) { at = text.indexOf('\n', at).let { if (it < 0) return text.length else it + 1 } }
-    return at
+    var next = at
+    while (next < text.length && text[next].isWhitespace()) next++
+    return if (next == text.length) at else maxOf(at, text.lastIndexOf('\n', next) + 1)
 }
 
 private const val RETURN_MS = 3_000L
