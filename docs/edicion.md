@@ -97,9 +97,9 @@ Cada PR se puede fusionar sola. La app no modifica ninguna nota hasta la 4.
 | PR | Contenido | Hecho cuando |
 | --- | --- | --- |
 | **1. `core`: aplicar una edición** | Función pura: bytes y edición → bytes nuevos, o "ya no coincide" | Tests JVM: BOM, `\r\n`, sin salto final, acentos en NFD, UTF-8 inválido, renglón repetido y archivo vacío. Fuera de lo editado, los bytes son idénticos |
-| **2. Escribir con la receta** | Escritura SAF, anotación y recuperación al abrir. Sin interfaz | Tests JVM que cortan en cada paso: la nota queda como antes, como después o recuperable. En emulador: reemplazar con rename a media escritura no pierde lo remoto y se detecta; una nota borrada no reaparece vacía |
+| **2. Escribir con la receta** | Escritura SAF, anotación y recuperación, sin conectar a la app. Sin interfaz | Tests JVM que cortan en cada paso: la nota queda como antes, como después o recuperable. En emulador: reemplazar con rename a media escritura no pierde lo remoto y se detecta; una nota borrada no reaparece vacía |
 | **3. Avisar de las copias** | Las `.sync-conflict-` llevan una marca en las listas, y la nota original enlaza a su copia. Solo lectura | Tests del nombre (con puntos, en subcarpeta, original ausente). No borra ni mezcla nada |
-| **4. Agregar al final** | Botón en la nota, ajuste *Permitir modificar notas* (apagado) y README al día | Funciona aunque la nota cambie mientras se escribe. Lo escrito sobrevive a matar la app. Avisa si la nota termina en un bloque de código sin cerrar. Con el ajuste apagado, los archivos quedan idénticos |
+| **4. Agregar al final** | Botón en la nota, ajuste *Permitir modificar notas* (apagado), recuperación al abrir la app y README al día | Funciona aunque la nota cambie mientras se escribe. Lo escrito sobrevive a matar la app. Avisa si la nota termina en un bloque de código sin cerrar. Con el ajuste apagado, los archivos quedan idénticos |
 | **5. Marcar casillas** | `☐`/`☑` tocables. `NoteMarkdown` tiene que decir de qué byte sale cada una; hoy no lo guarda | Cambia un solo byte. Tests con listas anidadas, citas, casillas iguales y dentro de código. Si la nota cambió, no marca y recarga |
 | **6. Corregir un renglón** | Pulsación larga → *Corregir renglón*, con el markdown a la vista | Si el renglón cambió, no guarda, muestra el actual y conserva lo escrito, que se puede copiar o guardar como nota nueva |
 
@@ -112,6 +112,11 @@ De Alex, 24-dic-2026:
 1. **La app puede modificar una nota, pero solo cuando él lo pide.** El ajuste *Permitir modificar notas* empieza apagado. Reemplaza a "nunca modifica una nota" desde la PR 4; hasta entonces la garantía sigue igual.
 2. **Un renglón a la vez.** Sin editor de texto completo.
 3. **Lo que se agrega va tal cual**, sin fecha ni hora.
+
+Al implementar las PRs 1 y 2:
+
+4. **Corregir un renglón o marcar una casilla exige que toda la nota siga igual**, no solo ese renglón. Con dos casillas idénticas y renglones nuevos arriba, el mismo número puede ser la otra. *Agregar al final* no lo exige.
+5. **La recuperación se conecta en la PR 4**, no al abrir la app desde la 2. Puede escribir en una nota, y lo que responde (repetir, olvidar, "la nota cambió") necesita pantalla.
 
 **Pendiente antes de la PR 4:** el versionado de Syncthing. No se sabe cómo está configurado en la computadora ni en el teléfono. La recomendación es activarlo en los dos: si no se usa git, es la única red que no depende de Metalmind.
 
