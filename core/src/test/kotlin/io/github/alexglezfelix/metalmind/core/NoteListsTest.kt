@@ -25,7 +25,7 @@ class NoteListsTest {
     @Test
     fun `recientes, la que cambió hace menos primero`() {
         val home = vault.home(emptyList(), limit = 3)
-        assertEquals(listOf("tags/rust.md", "proyectos/casa.md", "nueva.md"), paths(home.recent))
+        assertEquals(listOf("proyectos/casa.md", "nueva.md", "proyectos/rust/gpui.md"), paths(home.recent))
         assertEquals(emptyList(), paths(home.pinned))
     }
 
@@ -40,16 +40,25 @@ class NoteListsTest {
         val home = vault.home(listOf("vieja.md", "nueva.md"))
         assertEquals(listOf("vieja.md", "nueva.md"), paths(home.pinned))
         assertEquals(
-            listOf("tags/rust.md", "proyectos/casa.md", "proyectos/rust/gpui.md", "proyectos-viejos/x.md"),
+            listOf("proyectos/casa.md", "proyectos/rust/gpui.md", "proyectos-viejos/x.md"),
             paths(home.recent),
         )
+    }
+
+    @Test
+    fun `una página de tag no es reciente, pero se puede fijar`() {
+        assertEquals(emptyList(), paths(vault.home(emptyList()).recent).filter { it.startsWith("tags/") })
+        assertEquals(listOf("tags/rust.md"), paths(vault.home(listOf("tags/rust.md")).pinned))
+        // Lo demás de esa carpeta son notas.
+        val others = index(Triple("tags/mi tag.md", 1, ""), Triple("tags/viejo/x.md", 1, ""))
+        assertEquals(2, others.home(emptyList()).recent.size)
     }
 
     @Test
     fun `una fijada que ya no existe no sale ni rompe nada`() {
         val home = vault.home(listOf("borrada.md", "nueva.md"))
         assertEquals(listOf("nueva.md"), paths(home.pinned))
-        assertEquals(5, home.recent.size)
+        assertEquals(4, home.recent.size)
         assertEquals(emptyList(), paths(VaultIndex.EMPTY.home(listOf("borrada.md")).pinned))
     }
 

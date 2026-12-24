@@ -219,14 +219,15 @@ class VaultIndex private constructor(
 
     /**
      * Las fijadas ([pins], rutas en el orden en que se muestran) y las [limit]
-     * más recientes de las demás. Una fijada que ya no está no sale.
+     * más recientes de las demás, sin las páginas de tag: crear un tag no es
+     * escribir una nota. Una fijada que ya no está no sale.
      */
     fun home(pins: List<String>, limit: Int = 50): HomeNotes {
         val wanted = pins.toSet()
         val byPath = newestFirst.filter { it.value.path in wanted }.associateBy { it.value.path }
         return HomeNotes(
             pinned = pins.mapNotNull(byPath::get).map(::row),
-            recent = newestFirst.asSequence().filter { it.value.path !in wanted }.take(limit).map(::row).toList(),
+            recent = newestFirst.asSequence().filter { it.value.path !in wanted && pageOf(it.value.path) == null }.take(limit).map(::row).toList(),
         )
     }
 

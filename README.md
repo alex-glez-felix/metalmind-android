@@ -23,7 +23,7 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
 
 ### Inicio
 
-- **Fijadas** arriba y, debajo, las 50 notas que cambiaron hace menos: título, el principio del texto (sin frontmatter ni marcas de markdown), carpeta y fecha. Si la primera línea solo repite el título, el fragmento empieza en la siguiente.
+- **Fijadas** arriba y, debajo, las 50 notas que cambiaron hace menos, sin las páginas de tag: título, el principio del texto (sin frontmatter ni marcas de markdown), carpeta y fecha. Si la primera línea solo repite el título, el fragmento empieza en la siguiente.
 - **Fijar**: mantén pulsada una nota de cualquier lista, o toca la chincheta con la nota abierta. Igual para quitarla. Las fijadas se guardan en la app, por la ruta de la nota, nunca en el vault: no se sincronizan, y si la nota se renombra o se mueve hay que fijarla otra vez. Una que ya no está no se ve; si vuelve, sigue fijada.
 - **Copia en conflicto**: así se marca en las listas la copia que Syncthing guarda (`nota.sync-conflict-….md`) cuando una nota cambia en dos equipos antes de sincronizar. Con la nota abierta desde Inicio o una lista, el aviso ⚠ lleva a sus copias, y con una copia abierta, a la nota. La app no las junta ni las borra: eso se hace en el escritorio.
 - **+** abre la captura y la **lupa**, la búsqueda. Mantén pulsado **+** para empezar con una [plantilla](#plantillas).
