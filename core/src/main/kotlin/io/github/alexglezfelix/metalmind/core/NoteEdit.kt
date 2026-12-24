@@ -34,6 +34,12 @@ sealed interface NoteEdit {
         }
     }
 
+    /**
+     * Cambiar campos de la página de un tag ([TagPageEdit]). Vale aunque la
+     * página haya cambiado, si esos campos dicen lo que decían en [seen].
+     */
+    class PageFields(val seen: TagPage, val changes: List<PageChange>) : NoteEdit
+
     /** Que la nota vuelva a ser [note], si todavía es [seen]. */
     class Restore(val seen: NoteVersion, val note: ByteArray) : NoteEdit
 }
@@ -69,6 +75,9 @@ sealed interface EditResult {
 
         /** No es UTF-8: guardarla cambiaría lo que no se entiende. */
         NotText,
+
+        /** El frontmatter no se puede cambiar sin tocar otra cosa: está roto o escrito de otra forma. */
+        Frontmatter,
     }
 }
 
@@ -90,6 +99,13 @@ object NoteEditor {
             is NoteEdit.ReplaceLine -> {
                 if (NoteVersion.of(note) != edit.seen) return EditResult.Changed
                 replaceLine(note, edit.line, edit.new)
+            }
+            is NoteEdit.PageFields -> {
+                // Con su BOM y sus saltos: se cambia el texto tal cual y vuelve a los mismos bytes.
+                val page = String(note, Charsets.UTF_8)
+                val now = TagPage.of("", TagName.nfc(page))
+                if (edit.changes.any { it.differs(edit.seen, now) }) return EditResult.Changed
+                TagPageEdit.apply(page, edit.changes)?.toByteArray() ?: return EditResult.NotEditable(EditResult.Reason.Frontmatter)
             }
             is NoteEdit.Restore -> if (NoteVersion.of(note) == edit.seen) edit.note else return EditResult.Changed
             is Rewrite -> {
@@ -114,6 +130,14 @@ object NoteEditor {
         if (note.size > MAX_NOTE_BYTES) return null
         if (decode(note) == null) return null
         return lineRanges(note).map { String(note, it.first, it.last + 1 - it.first, Charsets.UTF_8) }
+    }
+
+    /** Si el campo que cambia dice otra cosa en [now] que en [seen]. */
+    private fun PageChange.differs(seen: TagPage, now: TagPage): Boolean = when (this) {
+        is PageChange.Color -> seen.color != now.color
+        is PageChange.Icon -> seen.icon != now.icon
+        is PageChange.Aliases -> seen.aliases != now.aliases
+        is PageChange.Parents -> seen.parents != now.parents
     }
 
     private fun merge(note: ByteArray, edit: Rewrite): MergedNote? {

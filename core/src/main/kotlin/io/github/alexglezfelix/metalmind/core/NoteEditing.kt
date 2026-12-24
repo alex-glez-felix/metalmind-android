@@ -133,6 +133,23 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
         }
     }
 
+    /**
+     * Cambia campos de la página [note]. Lo que se estuviera editando en ella
+     * sigue en su borrador, que al guardarse se junta con esto.
+     *
+     * @throws IOException si no se pudo escribir.
+     */
+    @Synchronized
+    fun changePage(note: String, edit: NoteEdit.PageFields): SaveResult {
+        resolve(note)
+        val result = writer.save(note, edit)
+        if (result !is SaveResult.Unfinished) return result
+        val recovered = writer.recover(result.edit)
+        if (recovered == Recovery.Saved) return SaveResult.Saved
+        writer.discard(result.edit)
+        return if (recovered == Recovery.NotApplied) throw result.cause ?: IOException("no se pudo escribir") else SaveResult.Changed
+    }
+
     /** Al abrir la app: completa los guardados a medias. Lo que no quedó sigue en su borrador. */
     @Synchronized
     fun recover(inVault: (String) -> Boolean) {
@@ -154,8 +171,9 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     private fun resolve(note: String): NoteDraft? {
         appender.settle(note)
         val edit = pending(note) ?: return null
-        if (edit.kind == PendingEdit.Kind.Restore) {
-            // El borrador ya tiene lo escrito, haya vuelto la nota o no.
+        if (edit.kind != PendingEdit.Kind.Rewrite) {
+            // Al deshacer una mezcla, el borrador ya tiene lo escrito, haya
+            // vuelto la nota o no. De una página, o quedó o se elige otra vez.
             if (writer.recover(edit) != Recovery.Saved) writer.discard(edit)
             return null
         }

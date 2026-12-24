@@ -87,7 +87,15 @@ Los tags salen de los `.md` de la carpeta elegida y sus subcarpetas, con las reg
 
 #### Color, ícono, alias y padres de un tag
 
-Los dice el frontmatter de su página, el mismo que lee el escritorio. En el teléfono se ven, pero todavía no se cambian:
+**Para cambiarlos**, mantén pulsado un tag en el panel lateral, o toca la paleta en la lista de sus notas. Al crear uno, *Color e ícono…* los pide de una vez; con el nombre basta. Se cambia solo lo que toques, y todo de una sola escritura:
+
+- Si el tag no tiene página, se crea. Si ya tiene, es una nota más: hace falta [Permitir modificar notas](#editar-una-nota).
+- El resto de la página queda byte a byte, con tus comentarios. Si su YAML está roto o escrito como `{color: rojo}`, no se toca y lo dice: hay que arreglarlo en el editor.
+- Si ese mismo campo cambió en otro equipo mientras elegías, no lo pisa: enseña lo nuevo para que guardes otra vez.
+- Un alias que ya es otro tag con página, o alias de otro, no se puede usar. Uno que ya se escribe en notas sí, y avisa: pasan a contar aquí, sin tocarlas.
+- Un tag no puede ir dentro de sí mismo. Si un padre cierra una vuelta más larga, se ve el camino y se puede guardar, como en el escritorio.
+
+Los dice el frontmatter de su página, el mismo que lee el escritorio:
 
 ```yaml
 ---
@@ -342,7 +350,7 @@ Con git funciona igual: elige la carpeta del clon (por ejemplo, la de Termux o l
 
 ## Desarrollo
 
-- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, sus páginas y de quién cuelga cada uno (`TagPage`, `TagGraph`), los íconos (`Tabler`, el mismo archivo que trae el escritorio), las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), las plantillas (`NoteTemplate`, `DateFormat`, `NoteTitle`), crear tags y plantillas sin pisar (`NewFile`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
+- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, sus páginas y de quién cuelga cada uno (`TagPage`, `TagGraph`), cambiar un campo de una página sin tocar el resto (`TagPageEdit`), los íconos (`Tabler`, el mismo archivo que trae el escritorio), las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), las plantillas (`NoteTemplate`, `DateFormat`, `NoteTitle`), crear tags y plantillas sin pisar (`NewFile`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
 - `app/`: la app, Jetpack Compose. Lee y escribe en la carpeta con el Storage Access Framework. Cuándo hay dos paneles y cómo se mueven las flechas por la lista están en `Panes`, con tests JVM: `./gradlew :app:testDebugUnitTest`.
 
 - Editar notas que ya existen (`NoteEditor`, `NoteWriter` y `FileEditJournal` en `core`, `SafNoteFiles` en `app`). Lo usan *agregar al final* (`NoteAppender` en `core`, `Appending` en `app`) y el editor: `NoteMerge` junta, `NoteEditing` guarda y cuida el borrador, y `EditorField` es el campo, un `EditText` porque el de Compose va lento con notas largas. El porqué y el plan, en [docs/edicion.md](docs/edicion.md). `NoteWriterDeviceTest` lo prueba en el almacenamiento de verdad, con el shell reemplazando y borrando la nota en medio: necesita un dispositivo con la carpeta ya elegida en la app; sin ella, se salta.

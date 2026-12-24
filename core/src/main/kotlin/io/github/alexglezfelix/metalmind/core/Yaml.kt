@@ -2,6 +2,8 @@ package io.github.alexglezfelix.metalmind.core
 
 import org.snakeyaml.engine.v2.api.LoadSettings
 import org.snakeyaml.engine.v2.api.lowlevel.Compose
+import org.snakeyaml.engine.v2.common.FlowStyle
+import org.snakeyaml.engine.v2.common.ScalarStyle
 import org.snakeyaml.engine.v2.exceptions.Mark
 import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException
 import org.snakeyaml.engine.v2.exceptions.YamlEngineException
@@ -31,12 +33,33 @@ internal class ConfigException(val problem: ConfigProblem) : Exception(problem.m
 internal class YamlNode private constructor(private val node: Node) {
     class Entry(val key: String, private val keyNode: YamlNode, val value: YamlNode) {
         fun problem(message: String) = keyNode.problem(message)
+
+        /** Dónde empieza la clave en el texto, en caracteres Unicode completos, y en qué columna. */
+        val start: Int? get() = keyNode.node.startMark.map { it.index }.orElse(null)
+        val column: Int? get() = keyNode.node.startMark.map { it.column }.orElse(null)
     }
 
     val isNull: Boolean get() = node.tag == Tag.NULL
     val isMap: Boolean get() = node is MappingNode
 
     val isList: Boolean get() = node is SequenceNode
+
+    /** Un mapa con una clave por renglón, y no `{a: 1}`. */
+    val isBlockMap: Boolean get() = node is MappingNode && node.flowStyle == FlowStyle.BLOCK
+
+    /** Un texto con `|` o `>`, donde un `#` no es un comentario. */
+    val isBlockText: Boolean get() = node is ScalarNode && (node.scalarStyle == ScalarStyle.LITERAL || node.scalarStyle == ScalarStyle.FOLDED)
+
+    /** Lo que vale, para comparar: iguales si dicen lo mismo, escrito como sea. */
+    val content: Any get() = content(node, 0)
+
+    private fun content(node: Node, depth: Int): Any = when {
+        // Un ancla que se contiene a sí misma.
+        depth > 50 -> "…"
+        node is SequenceNode -> node.value.map { content(it, depth + 1) }
+        node is MappingNode -> node.value.map { content(it.keyNode, depth + 1) to content(it.valueNode, depth + 1) }
+        else -> node.tag.value to (node as? ScalarNode)?.value
+    }
 
     /** Los textos de una lista, o el único si no es una lista; lo vacío y lo que no es un texto no sale. */
     fun texts(): List<String> = when (node) {

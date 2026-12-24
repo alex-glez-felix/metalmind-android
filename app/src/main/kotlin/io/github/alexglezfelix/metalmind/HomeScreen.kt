@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
@@ -164,7 +165,52 @@ private fun VaultBrowser(
         settingsScreen(::back)
         return
     }
+    // El tag que se está personalizando, y si se está creando.
+    var customizing by rememberSaveable { mutableStateOf<String?>(null) }
+    var creatingTag by rememberSaveable { mutableStateOf(false) }
+    val customized = customizing
+    val loaded = vault.index
+    if (customized != null && loaded != null) {
+        LaunchedEffect(Unit) { drawer.snapTo(DrawerValue.Closed) }
+        TagScreen(
+            tag = customized,
+            creating = creatingTag,
+            vault = vault,
+            index = loaded,
+            tree = tree,
+            onOpenPage = { id ->
+                customizing = null
+                stack = stack.open(Place.Note(id))
+            },
+            onClose = { message ->
+                customizing = null
+                if (message != null) {
+                    // A verlo, como al crear uno sin más.
+                    if (creatingTag) stack = HomeStack().goTo(NoteSource.Tagged(customized))
+                    scope.launch { snackbar.showSnackbar(message) }
+                }
+                creatingTag = false
+            },
+        )
+        return
+    }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+
+    // Una página que ya existe es una nota más: cambiarla pide el mismo permiso.
+    var explaining by rememberSaveable { mutableStateOf(false) }
+    if (explaining) {
+        EditingOffDialog(
+            onSettings = {
+                explaining = false
+                stack = stack.open(Place.Settings)
+            },
+            onDismiss = { explaining = false },
+        )
+    }
+    fun customize(tag: String) {
+        val index = vault.index ?: return
+        if (index.tagDetails(tag).pageId != null && !editNotes()) explaining = true else customizing = tag
+    }
     if (editNotes()) OrphanDrafts(tree, vault, snackbar)
     InterruptedAppends(tree, editNotes(), onChanged = vault::refresh, onOpen = { stack = stack.open(Place.Note(it)) })
     fun fromDrawer(to: HomeStack) {
@@ -214,6 +260,12 @@ private fun VaultBrowser(
                         snackbar.showSnackbar(tagCreated.format(name))
                     }
                 }
+            },
+            onCustomize = { name ->
+                namingTag = false
+                // Uno que ya existía, por su nombre o por un alias, se cambia; no se crea.
+                creatingTag = index.knownTag(name) == null
+                customize(index.knownTag(name) ?: name)
             },
             onGo = ::goToTag,
             onDismiss = { namingTag = false },
@@ -281,6 +333,7 @@ private fun VaultBrowser(
                 // Solo si se llegó desde una nota: a las demás listas se va por el panel.
                 onBack = if (listStack.places.size > 1) ::back else null,
                 onSearch = onSearch,
+                onCustomizeTag = ::customize,
                 onCapture = { onCapture(null) },
                 onDaily = ::openToday,
                 onTemplates = { choosingTemplate = true },
@@ -335,6 +388,7 @@ private fun VaultBrowser(
                 onHome = { fromDrawer(HomeStack()) },
                 onSource = { fromDrawer(HomeStack().goTo(it)) },
                 onNewTag = { namingTag = true },
+                onCustomizeTag = ::customize,
                 templatesFolder = templatesFolder(),
                 onTemplate = {
                     scope.launch { drawer.close() }
@@ -427,6 +481,7 @@ private fun NoteListPane(
     onMenu: () -> Unit,
     onBack: (() -> Unit)?,
     onSearch: () -> Unit,
+    onCustomizeTag: (String) -> Unit,
     onCapture: () -> Unit,
     onDaily: () -> Unit,
     onTemplates: () -> Unit,
@@ -450,6 +505,12 @@ private fun NoteListPane(
                 },
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
+                    val tag = ((place as? Place.Notes)?.source as? NoteSource.Tagged)?.name
+                    if (tag != null) {
+                        IconButton(onClick = { onCustomizeTag(tag) }) {
+                            Icon(painterResource(R.drawable.ic_palette), contentDescription = stringResource(R.string.tag_customize))
+                        }
+                    }
                     IconButton(onClick = onSearch) {
                         Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
                     }

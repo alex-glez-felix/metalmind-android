@@ -173,7 +173,7 @@ fun NewTemplateDialog(index: VaultIndex, folder: String, onDone: (String) -> Uni
  * alias, lo dice y el botón lleva a él ([onGo]).
  */
 @Composable
-fun NewTagDialog(index: VaultIndex, onCreate: (String) -> Unit, onGo: (String) -> Unit, onDismiss: () -> Unit) {
+fun NewTagDialog(index: VaultIndex, onCreate: (String) -> Unit, onCustomize: (String) -> Unit, onGo: (String) -> Unit, onDismiss: () -> Unit) {
     fun name(text: String) = text.trim().removePrefix("#")
     TextPrompt(
         title = stringResource(R.string.tag_new),
@@ -196,6 +196,8 @@ fun NewTagDialog(index: VaultIndex, onCreate: (String) -> Unit, onGo: (String) -
         },
         onDone = { text -> index.knownTag(name(text))?.let(onGo) ?: onCreate(name(text)) },
         onDismiss = onDismiss,
+        // Con el nombre basta; esto es para quien quiera lo demás de una vez.
+        more = PromptMore(stringResource(R.string.tag_customize_new)) { text -> onCustomize(name(text)) },
     )
 }
 
@@ -214,6 +216,9 @@ private fun nameCheck(problem: NoteTitle.Problem?, taken: Int): PromptCheck = wh
 /** Si se puede seguir con lo escrito, qué hay que decir y, si cambia, qué hace el botón. */
 class PromptCheck(val enabled: Boolean, val message: String? = null, val action: String? = null)
 
+/** Otra forma de seguir con lo escrito, con las mismas condiciones. */
+class PromptMore(val label: String, val onClick: (String) -> Unit)
+
 /**
  * Un diálogo con un solo campo y el teclado arriba. [check] dice, con cada
  * tecla, si se puede seguir con lo escrito.
@@ -228,6 +233,7 @@ fun TextPrompt(
     onDone: (String) -> Unit,
     onDismiss: () -> Unit,
     capitalization: KeyboardCapitalization = KeyboardCapitalization.Sentences,
+    more: PromptMore? = null,
 ) {
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length)))
@@ -254,6 +260,9 @@ fun TextPrompt(
         confirmButton = {
             TextButton(onClick = { onDone(field.text) }, enabled = checked.enabled) { Text(checked.action ?: action) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = {
+            if (more != null) TextButton(onClick = { more.onClick(field.text) }, enabled = checked.enabled) { Text(more.label) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
     )
 }

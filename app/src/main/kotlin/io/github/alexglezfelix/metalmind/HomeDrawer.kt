@@ -1,7 +1,9 @@
 package io.github.alexglezfelix.metalmind
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,7 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -75,6 +79,7 @@ fun HomeDrawer(
     onHome: () -> Unit,
     onSource: (NoteSource) -> Unit,
     onNewTag: () -> Unit,
+    onCustomizeTag: (String) -> Unit,
     templatesFolder: String,
     onTemplate: (String) -> Unit,
     onNewTemplate: () -> Unit,
@@ -161,6 +166,7 @@ fun HomeDrawer(
                     onClick = { onSource(target) },
                     modifier = Modifier.padding(start = INDENT * minOf(row.depth, MAX_INDENT)),
                     color = color ?: Color.Unspecified,
+                    onLongClick = { onCustomizeTag(row.tag.name) },
                     trailing = row.open?.let { isOpen ->
                         {
                             FoldButton(row.tag.name, isOpen) { openTags = if (isOpen) openTags - row.path else openTags + row.path }
@@ -267,6 +273,7 @@ private fun FoldButton(name: String, open: Boolean, onToggle: () -> Unit) {
  * Una fila del panel: lo que va en [leading] ocupa siempre lo mismo, para que
  * los nombres queden alineados. Con [trailing], un botón al final.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DrawerItem(
     label: String,
@@ -275,10 +282,12 @@ private fun DrawerItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
+    onLongClick: (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
     leading: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -287,7 +296,16 @@ private fun DrawerItem(
             .heightIn(min = 48.dp)
             .clip(CircleShape)
             .background(if (selected) colors.secondaryContainer else Color.Transparent)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClickLabel = if (onLongClick != null) stringResource(R.string.tag_customize) else null,
+                onLongClick = onLongClick?.let {
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        it()
+                    }
+                },
+            )
             .padding(end = if (trailing == null) 16.dp else 0.dp),
     ) {
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { leading() }

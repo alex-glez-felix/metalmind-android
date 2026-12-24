@@ -49,6 +49,9 @@ class PendingEdit(
 
         /** El editor, al deshacer una mezcla. */
         Restore,
+
+        /** Los campos de la página de un tag. */
+        Page,
     }
 }
 
@@ -240,6 +243,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
             get() = when (this) {
                 is Rewrite -> PendingEdit.Kind.Rewrite
                 is NoteEdit.Restore -> PendingEdit.Kind.Restore
+                is NoteEdit.PageFields -> PendingEdit.Kind.Page
                 is NoteEdit.Append, is NoteEdit.ReplaceLine -> PendingEdit.Kind.Append
             }
 
@@ -250,6 +254,8 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
                 is Rewrite -> text
                 // Lo escrito está en su borrador.
                 is NoteEdit.Restore -> ""
+                // Se elige otra vez en un momento.
+                is NoteEdit.PageFields -> ""
             }
     }
 }

@@ -298,7 +298,13 @@ private fun message(context: Context, result: EditorResult?): String? = when (re
 }
 
 fun notEditable(context: Context, reason: EditResult.Reason): String =
-    context.getString(if (reason == EditResult.Reason.TooBig) R.string.append_too_big else R.string.append_not_text)
+    context.getString(
+        when (reason) {
+            EditResult.Reason.TooBig -> R.string.append_too_big
+            EditResult.Reason.NotText -> R.string.append_not_text
+            EditResult.Reason.Frontmatter -> R.string.tag_page_locked
+        },
+    )
 
 private const val DRAFT_MS = 1000L
 
