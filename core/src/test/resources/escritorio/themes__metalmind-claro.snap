@@ -1,0 +1,469 @@
+---
+source: crates/metalmind-config/tests/themes.rs
+expression: loaded.value
+---
+Theme {
+    name: "metalmind-claro",
+    roles: RoleColors {
+        background: #f5f6f8,
+        surface: #e6e8ec,
+        raised: #eceef2,
+        text: #2b2f36,
+        text_muted: #5f6670,
+        text_faint: #a0a6b0,
+        text_inactive: #8a909a,
+        accent: #2e5cd6,
+        border_subtle: #d2d6dc,
+        border_strong: #8a909a,
+        danger: #c4304f,
+        warning: #8f6400,
+    },
+    ui: UiColors {
+        background: #f5f6f8,
+        foreground: #2b2f36,
+        selection: #2e5cd6 α0.2,
+        search: #8f6400 α0.3,
+        search_current: #b35a00 α0.5,
+        current_line: #eceef2,
+        gutter: #f5f6f8,
+        gutter_foreground: #a0a6b0,
+        gutter_current: #2b2f36,
+        gutter_mark: #8a3fc4,
+        status_background: #e6e8ec,
+        status_foreground: #5f6670,
+        status_unfocused_foreground: #8a909a,
+        status_border: #d2d6dc,
+        pane_border: #8a909a,
+        pane_header_foreground: #2b2f36,
+        pane_header_folder: #5f6670,
+        pane_header_unfocused: #8a909a,
+        pane_header_focus: #2e5cd6,
+        pane_header_hover: #2b2f36 α0.05,
+        pane_header_border: #d2d6dc,
+        modified: #8f6400,
+        status_saved: #8a909a,
+        status_unsaved: #8f6400,
+        status_changed_on_disk: #c4304f,
+        error: #c4304f,
+        picker_background: #e6e8ec,
+        picker_border: #d2d6dc,
+        picker_selected: #2e5cd6 α0.12,
+        picker_hover: #2b2f36 α0.05,
+        picker_match: #2e5cd6,
+        picker_warning: #8f6400,
+        picker_muted: #5f6670,
+        focus_indicator: #2e5cd6,
+        panel_background: #e6e8ec,
+        panel_foreground: #2b2f36,
+        panel_muted: #5f6670,
+        panel_selection: #2e5cd6 α0.2,
+        panel_selection_unfocused: #5f6670 α0.6,
+        panel_active: #2b2f36 α0.07,
+        panel_hover: #eceef2,
+        panel_border: #d2d6dc,
+        panel_folder: #2e5cd6,
+        panel_note: #5f6670,
+        panel_match: #b35a00,
+        panel_tab: #2e5cd6,
+        menu_background: #f5f6f8,
+        menu_border: #d2d6dc,
+        menu_hover: #2e5cd6 α0.15,
+        toast_background: #e6e8ec,
+        toast_border: #d2d6dc,
+        toast_info: #2e5cd6,
+        toast_warning: #8f6400,
+        toast_error: #c4304f,
+        toast_hint: #5f6670,
+        toast_button_hover: #2b2f36 α0.05,
+        which_key_background: #e6e8ec,
+        which_key_border: #8a909a,
+        which_key_key: #2e5cd6,
+        which_key_prefix: #5f6670,
+        board_line: #5f6670,
+        board_fill: #2b2f36 α0.04,
+        board_card: #eceef2,
+        board_card_accent: #2e5cd6,
+        board_group: #2b2f36 α0.05,
+        board_text: #2b2f36,
+        board_text_muted: #5f6670,
+        board_label_background: #f5f6f8,
+        board_selection: #2e5cd6,
+        board_guide: #2e5cd6,
+        board_hint_background: #2e5cd6,
+        board_hint_text: #f5f6f8,
+        board_color_1: #c4304f,
+        board_color_2: #b35a00,
+        board_color_3: #8f6400,
+        board_color_4: #3f7a1e,
+        board_color_5: #0f7a99,
+        board_color_6: #8a3fc4,
+    },
+    cursor: CursorColors {
+        normal: #2e5cd6 α0.4,
+        insert: #2e5cd6,
+        visual: #8a3fc4 α0.4,
+        replace: #c4304f α0.4,
+        unfocused: #5f6670 α0.35,
+    },
+    syntax: SyntaxColors {
+        heading: #2b2f36,
+        bold: #2b2f36,
+        italic: #2b2f36,
+        link: #0f7a99,
+        link_unresolved: #b35a00,
+        embed: #8a3fc4,
+        tag: #3f7a1e,
+        code: #b35a00,
+        code_background: #e6e8ec,
+        code_block_background: #eceef2,
+        quote: #5f6670,
+        list_marker: #2e5cd6,
+        checkbox: #2e5cd6,
+        task_done: #8a909a,
+        highlight: #8f6400 α0.25,
+        comment: #8a909a,
+        frontmatter: #5f6670,
+        frontmatter_key: #2e5cd6,
+        block_id: #a0a6b0,
+        fence_info: #5f6670,
+        code_keyword: #8a3fc4,
+        code_string: #3f7a1e,
+        code_number: #b35a00,
+        code_comment: #8a909a,
+        math: #2e5cd6,
+        markup: #a0a6b0,
+    },
+    headings: Headings(
+        [
+            Heading {
+                size: 1.6,
+                weight: 700,
+            },
+            Heading {
+                size: 1.4,
+                weight: 700,
+            },
+            Heading {
+                size: 1.25,
+                weight: 700,
+            },
+            Heading {
+                size: 1.1,
+                weight: 700,
+            },
+            Heading {
+                size: 1.0,
+                weight: 700,
+            },
+            Heading {
+                size: 1.0,
+                weight: 600,
+            },
+        ],
+    ),
+    metrics: Metrics {
+        spacing: Spacing {
+            xs: Px(
+                4.0,
+            ),
+            sm: Px(
+                8.0,
+            ),
+            md: Px(
+                12.0,
+            ),
+            lg: Px(
+                16.0,
+            ),
+        },
+        radius: Radius {
+            sm: Px(
+                2.0,
+            ),
+            md: Px(
+                4.0,
+            ),
+            lg: Px(
+                8.0,
+            ),
+        },
+        stroke: Stroke {
+            border: Px(
+                1.0,
+            ),
+            caret: Px(
+                2.0,
+            ),
+            text_line: Px(
+                1.0,
+            ),
+            tab: Px(
+                2.0,
+            ),
+            board_line: Px(
+                2.0,
+            ),
+            board_selection: Px(
+                2.0,
+            ),
+            board_guide: Px(
+                1.0,
+            ),
+        },
+        text: Text {
+            editor: TextStyle {
+                size: 1.0,
+                line_height: 1.4,
+            },
+            ui_md: TextStyle {
+                size: 1.0,
+                line_height: 1.4,
+            },
+            ui_sm: TextStyle {
+                size: 1.0,
+                line_height: 1.4,
+            },
+            math: Factor(
+                1.21,
+            ),
+            normal: Weight(
+                400,
+            ),
+            strong: Weight(
+                700,
+            ),
+        },
+        rows: Rows {
+            tree: Factor(
+                1.7,
+            ),
+            menu: Factor(
+                1.7,
+            ),
+            picker_padding: Length(
+                6.0,
+            ),
+        },
+        layout: Layout {
+            status_padding_x: Length(
+                10.0,
+            ),
+            status_padding_y: Length(
+                3.0,
+            ),
+            status_gap: Length(
+                16.0,
+            ),
+            status_focus_max_width: Fraction(
+                0.5,
+            ),
+            pane_header_padding_x: Length(
+                10.0,
+            ),
+            pane_header_padding_y: Length(
+                3.0,
+            ),
+            pane_header_folder_max_share: Fraction(
+                0.5,
+            ),
+            picker_width: Length(
+                640.0,
+            ),
+            picker_max_share: Fraction(
+                0.9,
+            ),
+            picker_top: Length(
+                64.0,
+            ),
+            picker_rows: Count(
+                12,
+            ),
+            picker_padding_x: Length(
+                12.0,
+            ),
+            picker_input_padding_y: Length(
+                12.0,
+            ),
+            picker_gap: Length(
+                16.0,
+            ),
+            picker_detail_share: Fraction(
+                0.4,
+            ),
+            picker_preview_width: Length(
+                560.0,
+            ),
+            picker_preview_min_width: Length(
+                320.0,
+            ),
+            change_preview_detail_lines: Count(
+                4,
+            ),
+            panel_padding_x: Length(
+                8.0,
+            ),
+            panel_padding_y: Length(
+                6.0,
+            ),
+            panel_gap: Length(
+                6.0,
+            ),
+            panel_indent: Length(
+                14.0,
+            ),
+            panel_button_padding_x: Length(
+                4.0,
+            ),
+            icon_size: Factor(
+                1.0,
+            ),
+            rail_width: Length(
+                36.0,
+            ),
+            rail_button_size: Length(
+                28.0,
+            ),
+            list_width: Length(
+                360.0,
+            ),
+            list_row_padding_y: Length(
+                8.0,
+            ),
+            list_row_gap: Length(
+                2.0,
+            ),
+            list_excerpt_lines: Count(
+                2,
+            ),
+            list_open_min_width: Length(
+                1600.0,
+            ),
+            context_width: Length(
+                380.0,
+            ),
+            menu_width: Length(
+                240.0,
+            ),
+            menu_padding: Length(
+                4.0,
+            ),
+            menu_item_padding_x: Length(
+                8.0,
+            ),
+            completion_rows: Count(
+                8,
+            ),
+            tooltip_padding_x: Length(
+                8.0,
+            ),
+            tooltip_padding_y: Length(
+                4.0,
+            ),
+            toast_width: Length(
+                400.0,
+            ),
+            toast_margin: Length(
+                12.0,
+            ),
+            toast_gap: Length(
+                8.0,
+            ),
+            toast_padding_x: Length(
+                12.0,
+            ),
+            toast_padding_y: Length(
+                8.0,
+            ),
+            which_key_rows: Count(
+                12,
+            ),
+            which_key_margin: Length(
+                12.0,
+            ),
+            which_key_padding_x: Length(
+                12.0,
+            ),
+            which_key_padding_y: Length(
+                8.0,
+            ),
+            which_key_gap: Length(
+                12.0,
+            ),
+            board_padding: Length(
+                12.0,
+            ),
+            board_arrow_size: Length(
+                12.0,
+            ),
+            board_card_accent: Length(
+                4.0,
+            ),
+            board_text: Length(
+                16.0,
+            ),
+            board_text_small: Length(
+                13.0,
+            ),
+            board_text_heading: Length(
+                28.0,
+            ),
+            board_edge_label_width: Length(
+                160.0,
+            ),
+            board_line_height: Factor(
+                1.3,
+            ),
+            board_min_text: Length(
+                3.0,
+            ),
+            board_pan_step: Length(
+                80.0,
+            ),
+            board_fit_margin: Length(
+                40.0,
+            ),
+            board_toolbar_margin: Length(
+                8.0,
+            ),
+            board_edge_grab: Length(
+                6.0,
+            ),
+            board_corner_grab: Length(
+                7.0,
+            ),
+            board_edge_hit: Length(
+                5.0,
+            ),
+            board_handle_size: Length(
+                8.0,
+            ),
+            board_drag_threshold: Length(
+                3.0,
+            ),
+            board_snap_distance: Length(
+                6.0,
+            ),
+            board_hint_padding: Length(
+                4.0,
+            ),
+            board_fill_alpha: Fraction(
+                0.14,
+            ),
+            board_group_alpha: Fraction(
+                0.06,
+            ),
+            gutter_mark_columns: MarkColumns(
+                3,
+            ),
+            note_max_width: TextColumns(
+                80,
+            ),
+            math_padding: Length(
+                1.0,
+            ),
+            math_block_margin: Length(
+                4.0,
+            ),
+        },
+    },
+}
