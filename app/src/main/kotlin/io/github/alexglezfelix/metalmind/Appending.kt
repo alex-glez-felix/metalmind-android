@@ -1,5 +1,6 @@
 package io.github.alexglezfelix.metalmind
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -101,10 +102,11 @@ object Appending {
 
         override fun load(note: String): String = prefs.getString(note, null).orEmpty()
 
+        // `commit` a propósito: con la nota ya escrita, que en disco no siga diciendo que falta.
+        @SuppressLint("ApplySharedPref")
         override fun save(note: String, text: String) {
             if (text == load(note)) return
             val change = prefs.edit().putString(note, text.ifEmpty { null })
-            // Con la nota ya escrita, que en disco no siga diciendo que falta.
             if (text.isEmpty()) change.commit() else change.apply()
         }
     }
