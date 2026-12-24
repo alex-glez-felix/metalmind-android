@@ -114,6 +114,16 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
         writer.unresolved().firstOrNull { it.note == interrupted.note }?.let(::release)
     }
 
+    /** Deja [text] de borrador en [note], sin perder lo que ya hubiera. */
+    @Synchronized
+    fun keep(note: String, text: String) {
+        val draft = drafts.load(note)
+        when {
+            draft.isBlank() -> drafts.save(note, text)
+            text !in draft -> drafts.save(note, text.trimEnd('\n') + "\n" + draft)
+        }
+    }
+
     /** Lo olvida, también como borrador. */
     @Synchronized
     fun forget(interrupted: Interrupted) {
@@ -126,11 +136,7 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
     }
 
     private fun release(edit: PendingEdit) {
-        val draft = drafts.load(edit.note)
-        when {
-            draft.isBlank() -> drafts.save(edit.note, edit.text)
-            edit.text !in draft -> drafts.save(edit.note, edit.text.trimEnd('\n') + "\n" + draft)
-        }
+        keep(edit.note, edit.text)
         writer.discard(edit)
     }
 

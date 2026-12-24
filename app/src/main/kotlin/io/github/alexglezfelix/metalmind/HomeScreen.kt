@@ -4,8 +4,10 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -21,6 +23,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -48,6 +51,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.alexglezfelix.metalmind.core.DailyNote
 import io.github.alexglezfelix.metalmind.core.HomeNotes
 import io.github.alexglezfelix.metalmind.core.HomeStack
 import io.github.alexglezfelix.metalmind.core.NewFile
@@ -56,6 +60,8 @@ import io.github.alexglezfelix.metalmind.core.PinnedNotes
 import io.github.alexglezfelix.metalmind.core.Place
 import io.github.alexglezfelix.metalmind.core.StartScreen
 import io.github.alexglezfelix.metalmind.core.VaultIndex
+import io.github.alexglezfelix.metalmind.core.Writing
+import java.time.ZonedDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -77,6 +83,7 @@ fun HomeScreen(
     settings: VaultSettings,
     homeRequests: Int,
     onCapture: (template: String?) -> Unit,
+    onDaily: (path: String, template: String?) -> Unit,
     onNewTemplate: (name: String) -> Unit,
     onSearch: () -> Unit,
     onStartWithCapture: () -> Unit,
@@ -105,7 +112,9 @@ fun HomeScreen(
             navigation = navigation,
             templatesFolder = { settings.templatesFolder },
             editNotes = { settings.editNotes },
+            daily = { settings.daily },
             onCapture = { away.goInside(); onCapture(it) },
+            onDaily = { path, template -> away.goInside(); onDaily(path, template) },
             onNewTemplate = { away.goInside(); onNewTemplate(it) },
             onSearch = { away.goInside(); onSearch() },
             settingsScreen = { back -> SettingsScreen(settings, tree, onChangeFolder = { pickFolder(tree) }, onBack = back) },
@@ -119,7 +128,9 @@ private fun VaultBrowser(
     navigation: MutableState<HomeStack>,
     templatesFolder: () -> String,
     editNotes: () -> Boolean,
+    daily: () -> DailyNote,
     onCapture: (template: String?) -> Unit,
+    onDaily: (path: String, template: String?) -> Unit,
     onNewTemplate: (name: String) -> Unit,
     onSearch: () -> Unit,
     settingsScreen: @Composable (onBack: () -> Unit) -> Unit,
@@ -220,6 +231,40 @@ private fun VaultBrowser(
         )
     }
 
+    // La nota del día: si está, se abre lista para agregarle; si no, se empieza
+    // en la captura, que la crea al guardar.
+    var appendTo by rememberSaveable { mutableStateOf<String?>(null) }
+    val readOnly = stringResource(R.string.daily_read_only)
+    val settingsLabel = stringResource(R.string.settings)
+    fun openToday() {
+        val index = vault.index ?: return
+        val drafts = CaptureDraft(context, CaptureDraft.Kind.Daily)
+        // Primero lo que quedó sin guardar, aunque sea de otro día.
+        val unsaved = drafts.load().takeIf { it.text.isNotBlank() }
+        val settings = daily()
+        val path = settings.path(ZonedDateTime.now()) ?: DailyNote().path(ZonedDateTime.now())!!
+        val existing = DailyNote.find(index, unsaved?.name ?: path)
+        when {
+            existing == null || unsaved != null && !editNotes() -> onDaily(path, settings.template)
+            !editNotes() -> {
+                stack = stack.show(existing)
+                scope.launch {
+                    val result = snackbar.showSnackbar(readOnly, actionLabel = settingsLabel, duration = SnackbarDuration.Long)
+                    if (result == SnackbarResult.ActionPerformed) stack = stack.open(Place.Settings)
+                }
+            }
+            else -> scope.launch {
+                if (unsaved != null) {
+                    // La nota llegó mientras tanto: lo escrito pasa a ser algo por agregarle.
+                    withContext(Dispatchers.IO) { Appending.get(context).keep(Appending.uri(tree, existing), unsaved.text) }
+                    drafts.save(Writing(""))
+                }
+                appendTo = existing
+                stack = stack.show(existing)
+            }
+        }
+    }
+
     val missingFormat = stringResource(R.string.link_missing)
 
     @Composable
@@ -241,6 +286,7 @@ private fun VaultBrowser(
                 onBack = if (listStack.places.size > 1) ::back else null,
                 onSearch = onSearch,
                 onCapture = { onCapture(null) },
+                onDaily = ::openToday,
                 onTemplates = { choosingTemplate = true },
                 snackbar = snackbar,
                 modifier = modifier,
@@ -256,6 +302,8 @@ private fun VaultBrowser(
                 id = id,
                 pins = pins,
                 snackbar = snackbar,
+                appendNow = appendTo == id,
+                onAppending = { appendTo = null },
                 onBack = ::back,
                 // Por su alias lleva al tag, con el nombre del tag.
                 onTag = { stack = stack.open(Place.Notes(NoteSource.Tagged(vault.index?.knownTag(it) ?: it))) },
@@ -380,6 +428,7 @@ private fun NoteListPane(
     onBack: (() -> Unit)?,
     onSearch: () -> Unit,
     onCapture: () -> Unit,
+    onDaily: () -> Unit,
     onTemplates: () -> Unit,
     snackbar: SnackbarHostState,
     modifier: Modifier,
@@ -413,16 +462,19 @@ private fun NoteListPane(
         // Con una nota abierta al lado, el aviso sale en ella.
         snackbarHost = { if (opened == null) SnackbarHost(snackbar) },
     ) { padding ->
-        NoteList(
-            place = place,
-            notes = notes,
-            vault = vault,
-            pinned = pinned,
-            opened = opened,
-            onOpen = onOpen,
-            onTogglePin = onTogglePin,
-            modifier = Modifier.padding(padding).fillMaxSize(),
-        )
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            if (place == Place.Home) DailyRow(onDaily)
+            NoteList(
+                place = place,
+                notes = notes,
+                vault = vault,
+                pinned = pinned,
+                opened = opened,
+                onOpen = onOpen,
+                onTogglePin = onTogglePin,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -432,6 +484,8 @@ private fun BrowsedNote(
     id: String,
     pins: PinnedNotes,
     snackbar: SnackbarHostState,
+    appendNow: Boolean,
+    onAppending: () -> Unit,
     onBack: () -> Unit,
     onTag: (String) -> Unit,
     onLink: (String) -> Unit,
@@ -459,6 +513,8 @@ private fun BrowsedNote(
                 PinButton(pins, note.path)
             }
         },
+        appendNow = appendNow,
+        onAppending = onAppending,
         modifier = modifier,
     )
 }

@@ -85,6 +85,9 @@ fun NoteScreen(
     snackbar: SnackbarHostState,
     actions: @Composable RowScope.() -> Unit,
     modifier: Modifier = Modifier,
+    /** Abrir ya el campo para agregar al final; [onAppending], cuando se abrió. */
+    appendNow: Boolean = false,
+    onAppending: () -> Unit = {},
 ) {
     val document = note?.let { rememberDocument(it.text) }
     val look = LocalLook.current
@@ -111,6 +114,16 @@ fun NoteScreen(
         if (headings.isNotEmpty()) NoteOutline(headings, current, ::goTo, onClose = { outline = null })
     }
     val append = rememberAppendState(note)
+    fun startAppending(state: AppendState) {
+        state.open = true
+        state.asked = true
+        scope.launch { list.showEnd(pieces.size) }
+    }
+    LaunchedEffect(append, appendNow, document) {
+        if (!appendNow || append == null || document == null) return@LaunchedEffect
+        startAppending(append)
+        onAppending()
+    }
     // Lo que decía la nota al guardar: cuando diga otra cosa, a ver lo agregado.
     var before by remember(note?.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(pieces) {
@@ -152,11 +165,7 @@ fun NoteScreen(
         floatingActionButton = {
             if (append != null && !append.open) {
                 FloatingActionButton(
-                    onClick = {
-                        append.open = true
-                        append.asked = true
-                        scope.launch { list.showEnd(pieces.size) }
-                    },
+                    onClick = { startAppending(append) },
                 ) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.append)) }
             }
         },
