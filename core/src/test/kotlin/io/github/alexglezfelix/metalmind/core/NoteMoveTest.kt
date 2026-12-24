@@ -1,6 +1,7 @@
 package io.github.alexglezfelix.metalmind.core
 
 import java.io.File
+import java.io.IOException
 import java.time.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -74,6 +75,33 @@ class NoteMoveTest {
         assertNull(editing.draft(OLD))
         assertNull(editing.draft(NOTE))
         assertEquals("a\nescrito\n", disk.text)
+    }
+
+    @Test
+    fun `si no se pudo traer lo anotado, la nota no se abre ni se toca hasta lograrlo`() {
+        // Se cerró al separar una mezcla: la nota está a medias, y lo anotado es de la dirección de antes.
+        val merged = "x\na\nmio\n"
+        val theirs = "x\na\n"
+        val disk = Disk().apply { text = "x\na\nmi" }
+        var stuck = true
+        val tight = object : EditJournal by journal {
+            override fun put(edit: PendingEdit) = if (stuck) throw IOException("EIO") else journal.put(edit)
+        }
+        journal.put(PendingEdit(OLD, "", merged.toByteArray(), theirs.toByteArray(), PendingEdit.Kind.Restore))
+        drafts.save(NoteDraft(OLD, "a\n".toByteArray(), "a\nmio\n", 0, ask = true, version = 1))
+        val writer = NoteWriter(disk, tight)
+        val appender = NoteAppender(writer, appends)
+        val editing = NoteEditing(writer, drafts, appender)
+        assertFailsWith<IOException> { editing.move(OLD, NOTE) }
+        assertFailsWith<IOException> { editing.open(NOTE) }
+        assertIs<AppendResult.NotSaved>(appender.append(NOTE, "algo"))
+        assertEquals("x\na\nmi", disk.text)
+        stuck = false
+        val open = assertIs<NoteEditing.Opened.Draft>(editing.open(NOTE))
+        assertEquals("a\nmio\n" to true, open.draft.text to open.draft.ask)
+        assertEquals(theirs, disk.text)
+        assertEquals(emptyList(), journal.all())
+        assertNull(editing.draft(OLD))
     }
 
     @Test
