@@ -287,6 +287,22 @@ class NoteWriterTest {
     }
 
     @Test
+    fun `tras un cierre, lo que otro equipo deshizo a medias no se toma por escritura a medias`() {
+        fun left(before: String, after: String, now: String): Pair<Recovery, String?> {
+            clean()
+            FileEditJournal(dir).put(PendingEdit(NOTE, "", before.toByteArray(), after.toByteArray()))
+            val disk = Disk().apply { text = now }
+            return writer(disk).run { recover(unresolved().single()) } to disk.text
+        }
+        for (now in listOf("- [ ] a\n- [x] b\n", "- [x] a\n- [ ] b\n")) {
+            assertEquals(Recovery.Changed to now, left("- [ ] a\n- [ ] b\n", "- [x] a\n- [x] b\n", now))
+        }
+        // Un renglón partido, uno repetido o uno que falta no los deja nadie más.
+        assertEquals(Recovery.Saved to "UNO\nDOS\n", left("uno\ndos\n", "UNO\nDOS\n", "UNo\ndos\n"))
+        assertTrue(!NoteWriter.isWhole("a\na\n".toByteArray(), "a\nb\n".toByteArray(), "b\na\n".toByteArray()))
+    }
+
+    @Test
     fun `si solo falla quitar la anotación, la nota está guardada`() {
         var stuck = true
         val journal = object : EditJournal by FileEditJournal(dir) {
