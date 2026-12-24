@@ -17,7 +17,7 @@ class FileEditJournal(private val dir: File) : EditJournal {
         val tmp = File(dir, file.name + ".tmp")
         FileOutputStream(tmp).use { stream ->
             val out = DataOutputStream(stream.buffered())
-            out.writeInt(FORMAT)
+            out.writeInt(FORMAT + edit.kind.ordinal)
             for (part in listOf(edit.note.toByteArray(), edit.text.toByteArray(), edit.before, edit.after)) {
                 out.writeInt(part.size)
                 out.write(part)
@@ -44,13 +44,13 @@ class FileEditJournal(private val dir: File) : EditJournal {
     private fun read(file: File): PendingEdit? = try {
         val size = file.length()
         DataInputStream(file.inputStream().buffered()).use { input ->
-            if (input.readInt() != FORMAT) return null
+            val kind = PendingEdit.Kind.entries.getOrNull(input.readInt() - FORMAT) ?: return null
             fun part(): ByteArray {
                 val length = input.readInt()
                 if (length !in 0..size) throw IOException("$file: una parte de $length bytes")
                 return ByteArray(length).also(input::readFully)
             }
-            PendingEdit(String(part()), String(part()), part(), part())
+            PendingEdit(String(part()), String(part()), part(), part(), kind)
         }
     } catch (_: IOException) {
         null
@@ -71,6 +71,7 @@ class FileEditJournal(private val dir: File) : EditJournal {
     }
 
     private companion object {
+        /** El de [PendingEdit.Kind.Append]; los demás tipos, los números que siguen. */
         const val FORMAT = 1
         const val SUFFIX = ".edicion"
     }

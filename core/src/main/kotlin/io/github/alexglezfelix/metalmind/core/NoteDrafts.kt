@@ -1,0 +1,95 @@
+package io.github.alexglezfelix.metalmind.core
+
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+
+/** Lo que se está editando y todavía no está en la nota. */
+class NoteDraft(
+    val note: String,
+    /** La nota como se abrió. */
+    val base: ByteArray,
+    val text: String,
+    val cursor: Int,
+    /** Se deshizo una mezcla: que la próxima vez pregunte en vez de juntar. */
+    val ask: Boolean = false,
+) {
+    /**
+     * Esto mismo cuando [saved], lo que decía antes, ya está en la nota: lo que
+     * falta es lo que cambió desde entonces.
+     */
+    fun after(saved: String) = NoteDraft(note, saved.toByteArray(), text, cursor)
+}
+
+/** Los borradores del editor, uno por nota. */
+interface NoteDrafts {
+    fun load(note: String): NoteDraft?
+    fun save(draft: NoteDraft)
+    fun remove(note: String)
+
+    /** Las notas que tienen uno. */
+    fun notes(): Set<String>
+}
+
+/** Un archivo por borrador en [dir]: en la app, nunca en el vault ni en la caché. */
+class FileNoteDrafts(private val dir: File) : NoteDrafts {
+    @Synchronized
+    override fun load(note: String): NoteDraft? = read(file(note)) { name, size ->
+        fun part() = ByteArray(readInt().also { if (it !in 0..size) throw IOException("una parte de $it bytes") }).also(::readFully)
+        val cursor = readInt()
+        val ask = readBoolean()
+        val base = part()
+        NoteDraft(name, base, String(part()), cursor, ask)
+    }
+
+    @Synchronized
+    override fun save(draft: NoteDraft) {
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("no se pudo crear $dir")
+        val file = file(draft.note)
+        val tmp = File(dir, file.name + ".tmp")
+        // Sin fsync, que con cada pausa al escribir sería mucho: lo escrito
+        // sobrevive a que muera la app, y a un apagón casi siempre.
+        DataOutputStream(tmp.outputStream().buffered()).use { out ->
+            out.writeInt(FORMAT)
+            out.writeUTF(draft.note)
+            out.writeInt(draft.cursor)
+            out.writeBoolean(draft.ask)
+            for (part in listOf(draft.base, draft.text.toByteArray())) {
+                out.writeInt(part.size)
+                out.write(part)
+            }
+        }
+        if (!tmp.renameTo(file)) throw IOException("no se pudo guardar $file")
+    }
+
+    @Synchronized
+    override fun remove(note: String) {
+        val file = file(note)
+        if (!file.delete() && file.exists()) throw IOException("no se pudo borrar $file")
+    }
+
+    @Synchronized
+    override fun notes(): Set<String> =
+        dir.listFiles().orEmpty().filter { it.name.endsWith(SUFFIX) }.mapNotNullTo(LinkedHashSet()) { file -> read(file) { name, _ -> name } }
+
+    /** `null` si no hay o está roto: se escribe entero o nada, así que no lo dejó la app. */
+    private fun <T> read(file: File, body: DataInputStream.(note: String, size: Long) -> T): T? = try {
+        if (!file.isFile) null else DataInputStream(file.inputStream().buffered()).use { input ->
+            if (input.readInt() != FORMAT) null else input.body(input.readUTF(), file.length())
+        }
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun file(note: String): File {
+        val name = MessageDigest.getInstance("SHA-256").digest(note.toByteArray()).joinToString("") { "%02x".format(it) }
+        return File(dir, name + SUFFIX)
+    }
+
+    private companion object {
+        const val FORMAT = 1
+        const val SUFFIX = ".borrador"
+    }
+}

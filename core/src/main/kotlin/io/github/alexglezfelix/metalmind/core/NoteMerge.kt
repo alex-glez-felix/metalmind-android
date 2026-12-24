@@ -53,9 +53,10 @@ class MergedNote internal constructor(private val bom: Boolean, private val part
 object NoteMerge {
     /**
      * Junta [mine], el texto escrito a partir de [base], con [theirs], la nota
-     * de ahora. Lo que no cambió [mine] sale de los bytes de [theirs].
+     * de ahora. Lo que no cambió [mine] sale de los bytes de [theirs]. Con [ask],
+     * nada se junta solo: cada cambio de cualquiera de los dos es un choque.
      */
-    fun merge(base: NoteLines, mine: String, theirs: NoteLines): MergedNote {
+    fun merge(base: NoteLines, mine: String, theirs: NoteLines, ask: Boolean = false): MergedNote {
         val old = base.lines.map { it.text }
         val here = mine.split('\n')
         val there = theirs.lines.map { it.text }
@@ -80,11 +81,10 @@ object NoteMerge {
             val typed = typed(mineAt, mineEnd)
             val arrived = lines(theirsAt, theirsEnd)
             when {
-                group.mine.isEmpty() -> parts += arrived
-                group.theirs.isEmpty() || typed.texts == arrived.texts -> {
-                    // Lo que también está en la nota, con su salto.
-                    parts += if (typed.texts == arrived.texts) arrived else typed
-                }
+                // Igual en los dos: el de la nota, con su salto.
+                group.mine.isEmpty() && !ask || typed.texts == arrived.texts -> parts += arrived
+                ask -> parts += MergedNote.Part.Conflict(typed, arrived)
+                group.theirs.isEmpty() -> parts += typed
                 bothAppend(group, old) -> {
                     // Lo de fuera y después lo de aquí, como agregar al final.
                     val first = if (arrived.texts.size > 1 && arrived.texts.last().isEmpty() && group.end == old.size) {
