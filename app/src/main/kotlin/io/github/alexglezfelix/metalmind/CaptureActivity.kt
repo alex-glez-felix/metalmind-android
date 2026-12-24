@@ -465,6 +465,8 @@ private fun CaptureScreen(
                     search.refresh()
                     val message = (if (isTemplate) templateSaved else savedFormat).format(outcome.name)
                     if (entry.isShare || isTemplate) {
+                        // Al cerrarse, la captura guarda lo que haya como borrador: ya no lo es.
+                        if (isTemplate) field = TextFieldValue()
                         // Guardar devuelve a la app de donde se compartió, o a Inicio.
                         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                         onClose()
