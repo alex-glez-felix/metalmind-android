@@ -38,12 +38,28 @@ object NoteSearch {
         private val bodyStart = Frontmatter.bodyStart(text)
         val foldedBody = fold(text.substring(bodyStart))
         val body: String get() = text.substring(bodyStart)
+
+        /**
+         * El principio del cuerpo como se lee, para el fragmento. Solo se
+         * calcula para las notas que salen en los resultados.
+         */
+        internal val lines: List<ReadLine> by lazy { NoteExcerpt.lines(text, READ_CHARS).map { ReadLine(it.text) }.toList() }
+    }
+
+    /** Una línea sin marcas de markdown, y plegada para encontrar en ella lo buscado. */
+    internal class ReadLine(val text: String) {
+        val folded = fold(text)
+
+        fun hasAny(terms: List<String>) = terms.any { it in folded }
     }
 
     class Candidate(val id: String, val modified: Long, val note: Searchable)
 
     private const val SNIPPET_CHARS = 160
     private const val SNIPPET_CONTEXT = 40
+
+    /** Cuánto de cada nota se pasa a texto sin marcas: casi todas caben enteras, y una enorme no frena la búsqueda. */
+    private const val READ_CHARS = 50_000
 
     fun parse(query: String): Query {
         val terms = mutableListOf<String>()
@@ -91,7 +107,7 @@ object NoteSearch {
 
     private fun hit(candidate: Candidate, terms: List<String>): SearchHit {
         val note = candidate.note
-        val (snippet, highlights) = snippet(note.body, note.foldedBody, terms)
+        val (snippet, highlights) = cut(line(note, terms), terms)
         return SearchHit(
             id = candidate.id,
             path = note.path,
@@ -103,48 +119,47 @@ object NoteSearch {
     }
 
     /**
-     * La línea donde aparece primero alguna palabra, recortada alrededor si es
-     * larga (`…`); sin palabras, o si solo están en el título, la primera línea
-     * con texto.
+     * La primera línea donde aparece alguna palabra, como se lee: sin marcas de
+     * markdown, igual que en las listas ([NoteExcerpt]). Sin palabras, o si solo
+     * están en el título, la primera línea con texto.
+     *
+     * Si lo buscado está en algo que no se lee (la URL de un link, un comentario
+     * `%% %%`), la línea va tal cual: es la única forma de ver por qué salió.
      */
-    internal fun snippet(body: String, folded: String, terms: List<String>): Pair<String, List<IntRange>> {
-        val first = terms.mapNotNull { term -> folded.indexOf(term).takeIf { it >= 0 } }.minOrNull()
-        val (lineStart, lineEnd) = if (first != null) {
-            val start = folded.lastIndexOf('\n', first - 1) + 1
-            start to folded.indexOf('\n', first).let { if (it < 0) folded.length else it }
-        } else {
-            firstTextLine(body) ?: return "" to emptyList()
-        }
-        // Sin la sangría ni las marcas de cita, encabezado o lista: lo que se lee.
-        val textStart = lineStart + (LINE_MARKS.find(body.substring(lineStart, lineEnd))?.value?.length ?: 0)
-        var start = textStart
-        var end = lineEnd
-        while (end > start && body[end - 1].isWhitespace()) end--
-        if (end - start > SNIPPET_CHARS) {
-            if (first != null && first - start > SNIPPET_CONTEXT) {
-                start = minOf(first - SNIPPET_CONTEXT, end - SNIPPET_CHARS)
-            }
-            end = minOf(end, start + SNIPPET_CHARS)
-        }
-        if (start < end && body[start].isLowSurrogate()) start++
-        if (end > start && body[end - 1].isHighSurrogate()) end--
-        val before = if (start > textStart) "…" else ""
-        val after = if (body.substring(end, lineEnd).isNotBlank()) "…" else ""
-        val highlights = occurrences(folded.substring(start, end), terms)
-            .map { it.first + before.length..it.last + before.length }
-        return before + body.substring(start, end) + after to highlights
+    private fun line(note: Searchable, terms: List<String>): String {
+        val first = terms.mapNotNull { term -> note.foldedBody.indexOf(term).takeIf { it >= 0 } }.minOrNull()
+            ?: return note.lines.firstOrNull { line -> line.text.any { it.isLetterOrDigit() } }?.text.orEmpty()
+        note.lines.firstOrNull { it.hasAny(terms) }?.let { return it.text }
+
+        val body = note.body
+        val start = body.lastIndexOf('\n', first - 1) + 1
+        val end = body.indexOf('\n', first).let { if (it < 0) body.length else it }
+        val raw = body.substring(start, end)
+        // Más allá de lo que se leyó de la nota: esa línea sola.
+        NoteExcerpt.lines(raw, READ_CHARS).map { ReadLine(it.text) }.firstOrNull { it.hasAny(terms) }?.let { return it.text }
+        val marks = LINE_MARKS.find(raw)?.value?.length ?: 0
+        return raw.substring(minOf(marks, first - start)).trimEnd()
     }
 
     private val LINE_MARKS = Regex("^[\\s>]*(#{1,6}\\s+|[-*+]\\s+(\\[.]\\s+)?|[0-9]+[.)]\\s+)?")
 
-    private fun firstTextLine(body: String): Pair<Int, Int>? {
-        var at = 0
-        while (at < body.length) {
-            val end = body.indexOf('\n', at).let { if (it < 0) body.length else it }
-            if (body.substring(at, end).any { it.isLetterOrDigit() }) return at to end
-            at = end + 1
+    /** [line], recortada alrededor de la primera coincidencia si es larga (`…`), y qué resaltar en ella. */
+    private fun cut(line: String, terms: List<String>): Pair<String, List<IntRange>> {
+        val folded = fold(line)
+        var start = 0
+        var end = line.length
+        if (end > SNIPPET_CHARS) {
+            val first = terms.mapNotNull { term -> folded.indexOf(term).takeIf { it >= 0 } }.minOrNull() ?: 0
+            if (first > SNIPPET_CONTEXT) start = minOf(first - SNIPPET_CONTEXT, end - SNIPPET_CHARS)
+            end = start + SNIPPET_CHARS
         }
-        return null
+        if (start < end && line[start].isLowSurrogate()) start++
+        if (end > start && line[end - 1].isHighSurrogate()) end--
+        val before = if (start > 0) "…" else ""
+        val after = if (end < line.length) "…" else ""
+        val highlights = occurrences(folded.substring(start, end), terms)
+            .map { it.first + before.length..it.last + before.length }
+        return before + line.substring(start, end) + after to highlights
     }
 
     /** Dónde aparece cada palabra en [folded], sin rangos encimados. */

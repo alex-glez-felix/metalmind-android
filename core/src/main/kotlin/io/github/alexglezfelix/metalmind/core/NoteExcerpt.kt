@@ -16,15 +16,35 @@ object NoteExcerpt {
      * que leer.
      */
     fun of(text: String, title: String): String {
-        val note = NoteMarkdown.render(head(text))
+        val out = StringBuilder()
+        var first = true
+        var inList = false
+        for (line in lines(text, READ_CHARS)) {
+            val repeatsTitle = first && words(line.text) == words(TagName.nfc(title))
+            first = false
+            if (repeatsTitle) continue
+            if (out.isNotEmpty()) out.append(if (line.item && inList) " · " else " ")
+            out.append(line.text)
+            inList = line.item
+            if (out.length > MAX_CHARS) break
+        }
+        return cut(out.toString())
+    }
+
+    /** Una línea de la nota como se lee; [item], si es un elemento de lista. */
+    internal class Line(val text: String, val item: Boolean)
+
+    /**
+     * Las líneas con algo que leer entre los primeros [limit] caracteres del
+     * cuerpo de [text], sin frontmatter ni marcas de markdown.
+     */
+    internal fun lines(text: String, limit: Int): Sequence<Line> = sequence {
+        val note = NoteMarkdown.render(head(text, limit))
         val levels = note.indents.associate { it.start to it.level }
         // Las viñetas, las rayas y las barras de las tablas no son texto.
         val hidden = note.spans.filter { it is NoteMarkdown.Styled && it.style in MARKS }
         val tables = note.spans.filter { it is NoteMarkdown.Styled && it.style == NoteMarkdown.Style.Table }
 
-        val out = StringBuilder()
-        var first = true
-        var inList = false
         var start = 0
         for (line in note.text.split('\n')) {
             val end = start + line.length
@@ -41,22 +61,14 @@ object NoteExcerpt {
 
             val item = (levels[start] ?: 0) > 0
             start = end + 1
-            if (content.isEmpty()) continue
-            val repeatsTitle = first && words(content) == words(TagName.nfc(title))
-            first = false
-            if (repeatsTitle) continue
-            if (out.isNotEmpty()) out.append(if (item && inList) " · " else " ")
-            out.append(content)
-            inList = item
-            if (out.length > MAX_CHARS) break
+            if (content.isNotEmpty()) yield(Line(content, item))
         }
-        return cut(out.toString())
     }
 
     /** El frontmatter y el principio del cuerpo, sin partir una línea si se puede. */
-    private fun head(text: String): String {
+    private fun head(text: String, chars: Int): String {
         val body = Frontmatter.bodyStart(text)
-        val limit = body + READ_CHARS
+        val limit = body + chars
         if (text.length <= limit) return text
         val newline = text.lastIndexOf('\n', limit)
         return text.substring(0, if (newline > body) newline else whole(text, limit))

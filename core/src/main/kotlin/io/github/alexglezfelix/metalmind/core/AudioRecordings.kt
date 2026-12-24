@@ -38,10 +38,13 @@ object AudioRecordings {
     /** [name] o, si ya está en [taken], el siguiente libre: `-2`, `-3`, … */
     fun nextFree(name: String, taken: Collection<String>): String {
         val used = taken.mapTo(HashSet()) { it.lowercase() }
+        return candidates(name).first { it.lowercase() !in used }
+    }
+
+    /** [name] y los que le siguen si está tomado: `-2`, `-3`, … */
+    fun candidates(name: String): Sequence<String> {
         val stem = name.removeSuffix(EXTENSION)
-        return generateSequence(1) { it + 1 }
-            .map { if (it == 1) name else "$stem-$it$EXTENSION" }
-            .first { it.lowercase() !in used }
+        return generateSequence(1) { it + 1 }.map { if (it == 1) name else "$stem-$it$EXTENSION" }
     }
 
     /** El enlace como lo escribe Metalmind: solo el nombre, que es único. */

@@ -34,14 +34,42 @@ class VoiceSessionTest {
     }
 
     /** Las grabaciones: guarda en memoria, con los nombres de la app. */
-    private class FakeSink(private val fail: String? = null) : AudioSink {
+    private class FakeSink(private val fail: String? = null, private val room: Int = Int.MAX_VALUE) : AudioSink {
         val saved = mutableListOf<Pair<String, ShortArray>>()
 
-        override fun save(samples: ShortArray): String {
-            fail?.let { throw IOException(it) }
-            val name = AudioRecordings.fileName(LocalDateTime.of(2026, 11, 3, 9, 15, 0), saved.map { it.first })
-            saved += name to samples
-            return name
+        /** Lo que se escribió a disco de cada grabación, y cómo se cerró. */
+        val written = mutableListOf<MutableList<Short>>()
+        val closed = mutableListOf<String>()
+
+        /** Corre al empezar a guardar. */
+        var onSave: () -> Unit = {}
+
+        override fun start() = object : AudioSink.Recording {
+            val copy = mutableListOf<Short>().also { written += it }
+
+            override fun append(samples: ShortArray, count: Int): Boolean {
+                if (copy.size + count > room) return false
+                copy += samples.take(count)
+                return true
+            }
+
+            override fun save(samples: ShortArray): String {
+                closed += "save"
+                onSave()
+                fail?.let { throw IOException(it) }
+                val name = AudioRecordings.fileName(LocalDateTime.of(2026, 11, 3, 9, 15, 0), saved.map { it.first })
+                saved += name to samples
+                return name
+            }
+
+            override fun discard() {
+                closed += "discard"
+            }
+
+            override fun keep(): Boolean {
+                closed += "keep"
+                return copy.isNotEmpty()
+            }
         }
     }
 
@@ -223,10 +251,7 @@ class VoiceSessionTest {
     fun `cancelar mientras se guarda avisa si no se pudo guardar el audio`() = runTest {
         for (whisper in listOf(true, false)) {
             lateinit var session: VoiceSession
-            val broken = AudioSink {
-                session.cancel()
-                throw IOException("no se pudo crear recordings/")
-            }
+            val broken = FakeSink(fail = "no se pudo crear recordings/").apply { onSave = { session.cancel() } }
             session = session(List(3) { FakePcmSource.tone() }, FakeTranscriber { "hola" }, whisper, broken) { s, read ->
                 if (read == 3) s.stop()
             }
@@ -304,11 +329,8 @@ class VoiceSessionTest {
     @Test
     fun `cancelar mientras se guarda el audio no lo pierde`() = runTest {
         lateinit var session: VoiceSession
-        val saving = AudioSink { samples ->
-            session.cancel()
-            sink.save(samples)
-        }
-        session = session(List(3) { FakePcmSource.tone() }, FakeTranscriber { "hola" }, sink = saving) { s, read ->
+        sink.onSave = { session.cancel() }
+        session = session(List(3) { FakePcmSource.tone() }, FakeTranscriber { "hola" }) { s, read ->
             if (read == 3) s.stop()
         }
         session.start()
@@ -390,11 +412,8 @@ class VoiceSessionTest {
     fun `salir mientras se guarda no transcribe y lo cuenta`() = runTest {
         val transcriber = FakeTranscriber { "hola" }
         lateinit var session: VoiceSession
-        val saving = AudioSink { samples ->
-            session.leave()
-            sink.save(samples)
-        }
-        session = session(List(3) { FakePcmSource.tone() }, transcriber, sink = saving) { s, read -> if (read == 3) s.stop() }
+        sink.onSave = { session.leave() }
+        session = session(List(3) { FakePcmSource.tone() }, transcriber) { s, read -> if (read == 3) s.stop() }
         session.start()
         advanceUntilIdle()
         assertEquals(0, transcriber.calls)
@@ -440,6 +459,70 @@ class VoiceSessionTest {
         assertEquals(VoiceState.Failed("no se pudo abrir el micrófono"), session.state.value)
         session.dismiss()
         assertEquals(VoiceState.Idle, session.state.value)
+    }
+
+    @Test
+    fun `lo grabado se escribe a disco mientras se graba`() = runTest {
+        val chunks = List(4) { FakePcmSource.tone(mark = it.toShort()) }
+        var midway = 0
+        val session = session(chunks, noModel, whisper = false) { s, read ->
+            // Al leer el tercero, los dos primeros ya están escritos.
+            if (read == 3) midway = sink.written.single().size
+            if (read == 4) s.stop()
+        }
+        session.start()
+        advanceUntilIdle()
+        assertEquals(2 * 1600, midway)
+        assertEquals(sink.saved.single().second.toList(), sink.written.single())
+        assertEquals(listOf("save"), sink.closed)
+    }
+
+    @Test
+    fun `con el disco lleno sigue grabando y lo muestra`() = runTest {
+        val full = FakeSink(room = 2 * 1600)
+        val seen = mutableListOf<Boolean>()
+        val session = session(List(5) { FakePcmSource.tone() }, noModel, whisper = false, sink = full) { s, read ->
+            seen += assertIs<VoiceState.Recording>(s.state.value).backedUp
+            if (read == 5) s.stop()
+        }
+        session.start()
+        advanceUntilIdle()
+        // Cada lectura ve cómo quedó la anterior.
+        assertEquals(listOf(true, true, true, false, false), seen)
+        assertEquals(5 * 1600, full.saved.single().second.size)
+    }
+
+    @Test
+    fun `descartar borra lo escrito a disco`() = runTest {
+        val session = session(List(5) { FakePcmSource.tone() }, noModel) { s, read -> if (read == 2) s.cancel() }
+        session.start()
+        advanceUntilIdle()
+        assertEquals(listOf("discard"), sink.closed)
+    }
+
+    @Test
+    fun `si el micrófono falla a mitad, lo grabado se queda para rescatarlo`() = runTest {
+        for ((reads, message) in listOf(2 to "el micrófono falló (-3). Lo grabado pasará a recordings/ al volver a abrir la app", 0 to "el micrófono falló (-3)")) {
+            var read = 0
+            val source = object : PcmSource {
+                override fun start() {}
+                override fun read(buffer: ShortArray) = if (read++ < reads) buffer.size else -3
+                override fun stop() {}
+                override fun release() {}
+            }
+            val session = VoiceSession(
+                scope = this,
+                newRecorder = { VoiceRecorder(source) },
+                transcriber = noModel,
+                sink = sink,
+                io = StandardTestDispatcher(testScheduler),
+            )
+            session.start()
+            advanceUntilIdle()
+            assertEquals(VoiceState.Failed(message), session.state.value)
+            assertEquals("keep", sink.closed.last())
+        }
+        assertTrue(sink.saved.isEmpty())
     }
 
     @Test
