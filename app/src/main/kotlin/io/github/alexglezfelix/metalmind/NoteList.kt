@@ -42,6 +42,7 @@ import io.github.alexglezfelix.metalmind.core.NoteRow
 import io.github.alexglezfelix.metalmind.core.NoteSource
 import io.github.alexglezfelix.metalmind.core.Place
 import io.github.alexglezfelix.metalmind.core.RelativeDate
+import io.github.alexglezfelix.metalmind.core.SyncConflict
 import java.time.ZonedDateTime
 
 /** Para que el botón + no tape la última nota. */
@@ -162,6 +163,13 @@ private fun NoteItem(
                         modifier = Modifier.size(16.dp),
                     )
                 }
+            }
+            if (remember(note.path) { SyncConflict.of(note.path) != null }) {
+                Text(
+                    stringResource(R.string.conflict_copy),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
             if (note.excerpt.isNotEmpty()) {
                 Text(

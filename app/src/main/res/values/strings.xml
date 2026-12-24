@@ -135,6 +135,13 @@
     <string name="inbox_empty_explain">Aquí salen las notas sin tags.</string>
     <string name="tag_empty">Ninguna nota tiene este tag</string>
     <string name="folder_empty">No hay notas en esta carpeta</string>
+    <string name="conflict_copy">Copia en conflicto</string>
+    <string name="conflict_has_copies">Tiene copias en conflicto</string>
+    <string name="conflict_copies_explain">Esta nota cambió en dos equipos antes de sincronizar. Syncthing guardó aparte la otra versión:</string>
+    <string name="conflict_open_copy">Copia del %1$s</string>
+    <string name="conflict_copy_explain">Syncthing guardó esta copia el %1$s porque la nota cambió en dos equipos antes de sincronizar.</string>
+    <string name="conflict_open_original">Abrir la nota</string>
+    <string name="conflict_original_gone">La nota ya no está en el vault.</string>
     <string name="settings">Ajustes</string>
     <string name="settings_folder">Carpeta del vault</string>
     <string name="settings_start">Al abrir la app</string>

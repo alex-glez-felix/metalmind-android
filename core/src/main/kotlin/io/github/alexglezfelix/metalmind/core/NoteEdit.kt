@@ -1,0 +1,148 @@
+package io.github.alexglezfelix.metalmind.core
+
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.security.MessageDigest
+
+/** El contenido exacto de una nota cuando se leyó, para saber si es la misma al editarla. */
+@JvmInline
+value class NoteVersion private constructor(private val sha256: String) {
+    companion object {
+        fun of(note: ByteArray) = NoteVersion(
+            MessageDigest.getInstance("SHA-256").digest(note).joinToString("") { "%02x".format(it) },
+        )
+    }
+}
+
+/** Lo que se puede cambiar de una nota desde el teléfono (docs/edicion.md). */
+sealed interface NoteEdit {
+    /**
+     * Agregar [text] al final, tal cual. No depende de cómo se veía la nota:
+     * vale aunque haya cambiado.
+     */
+    data class Append(val text: String) : NoteEdit
+
+    /**
+     * Que el renglón [line] (desde cero, como en [NoteEditor.lines]) diga
+     * [new]. Solo vale en la nota que se vio, [seen]: en otra, el mismo número
+     * podría ser otro renglón, aunque dijera lo mismo.
+     */
+    data class ReplaceLine(val seen: NoteVersion, val line: Int, val new: String) : NoteEdit {
+        init {
+            require('\n' !in new && '\r' !in new) { "un renglón no lleva saltos de línea" }
+        }
+    }
+}
+
+sealed interface EditResult {
+    /** La nota entera ya editada. */
+    class Edited(val note: ByteArray) : EditResult
+
+    /** La edición no cambia nada. */
+    data object Same : EditResult
+
+    /** La nota ya no es la que se vio. */
+    data object Changed : EditResult
+
+    data class NotEditable(val reason: Reason) : EditResult
+
+    enum class Reason {
+        /** Más de [NoteEditor.MAX_NOTE_BYTES], antes o después de editarla. */
+        TooBig,
+
+        /** No es UTF-8: guardarla cambiaría lo que no se entiende. */
+        NotText,
+    }
+}
+
+/**
+ * Edita una nota sobre los bytes del archivo, sin tocar el disco. Lo que no se
+ * edita queda byte por byte: el BOM, los `\r\n`, los acentos en NFD y si había
+ * o no salto de línea al final. Por eso trabaja con el archivo y no con el
+ * texto de [VaultIndex], que está en NFC.
+ */
+object NoteEditor {
+    /** Lo mismo que lee el índice: más que esto no es una nota. */
+    const val MAX_NOTE_BYTES = 4 * 1024 * 1024
+
+    fun apply(note: ByteArray, edit: NoteEdit): EditResult {
+        if (note.size > MAX_NOTE_BYTES) return EditResult.NotEditable(EditResult.Reason.TooBig)
+        if (decode(note) == null) return EditResult.NotEditable(EditResult.Reason.NotText)
+        val edited = when (edit) {
+            is NoteEdit.Append -> append(note, edit.text)
+            is NoteEdit.ReplaceLine -> {
+                if (NoteVersion.of(note) != edit.seen) return EditResult.Changed
+                replaceLine(note, edit.line, edit.new)
+            }
+        }
+        return when {
+            edited.size > MAX_NOTE_BYTES -> EditResult.NotEditable(EditResult.Reason.TooBig)
+            edited.contentEquals(note) -> EditResult.Same
+            else -> EditResult.Edited(edited)
+        }
+    }
+
+    /**
+     * Los renglones de la nota, sin el BOM ni sus saltos; `null` si no se puede
+     * editar. El salto final cierra el último renglón, no empieza otro.
+     */
+    fun lines(note: ByteArray): List<String>? {
+        if (note.size > MAX_NOTE_BYTES) return null
+        if (decode(note) == null) return null
+        return lineRanges(note).map { String(note, it.first, it.last + 1 - it.first, Charsets.UTF_8) }
+    }
+
+    private fun append(note: ByteArray, text: String): ByteArray {
+        // Como en la captura: los saltos del final se juntan en uno.
+        val body = text.trimEnd('\n', '\r')
+        if (body.isBlank()) return note
+        val eol = eol(note)
+        val out = ByteArrayOutputStream(note.size + body.length + 4)
+        out.write(note)
+        if (note.size > bomLength(note) && note.last() != LF) out.write(eol.toByteArray())
+        out.write(body.replace("\r\n", "\n").replace("\n", eol).toByteArray())
+        out.write(eol.toByteArray())
+        return out.toByteArray()
+    }
+
+    private fun replaceLine(note: ByteArray, line: Int, new: String): ByteArray {
+        val range = lineRanges(note).getOrNull(line)
+        requireNotNull(range) { "la nota no tiene renglón $line" }
+        return note.copyOfRange(0, range.first) + new.toByteArray() + note.copyOfRange(range.last + 1, note.size)
+    }
+
+    /** Los bytes de cada renglón, sin su salto. En UTF-8, un byte `\n` siempre es un salto. */
+    private fun lineRanges(note: ByteArray): List<IntRange> {
+        val ranges = mutableListOf<IntRange>()
+        var start = bomLength(note)
+        while (start < note.size) {
+            var end = start
+            while (end < note.size && note[end] != LF) end++
+            val cr = end < note.size && end > start && note[end - 1] == CR
+            ranges += start until if (cr) end - 1 else end
+            start = end + 1
+        }
+        return ranges
+    }
+
+    /** El salto de línea que ya usa la nota: el del último renglón que lo tiene. */
+    private fun eol(note: ByteArray): String {
+        val last = note.indexOfLast { it == LF }
+        return if (last > 0 && note[last - 1] == CR) "\r\n" else "\n"
+    }
+
+    private fun bomLength(note: ByteArray): Int =
+        if (note.size >= BOM.size && BOM.indices.all { note[it] == BOM[it] }) BOM.size else 0
+
+    /** `null` si no es UTF-8 válido, en vez de cambiar lo inválido por `\uFFFD`. */
+    private fun decode(note: ByteArray): CharSequence? = try {
+        Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(note))
+    } catch (_: CharacterCodingException) {
+        null
+    }
+
+    private const val LF = '\n'.code.toByte()
+    private const val CR = '\r'.code.toByte()
+    private val BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+}

@@ -361,7 +361,12 @@ private fun BrowsedNote(
         onLink = onLink,
         onOpen = onOpen,
         snackbar = snackbar,
-        actions = { if (note != null) PinButton(pins, note.path) },
+        actions = {
+            if (note != null) {
+                ConflictButton(index, note.path, onOpen)
+                PinButton(pins, note.path)
+            }
+        },
         modifier = modifier,
     )
 }
