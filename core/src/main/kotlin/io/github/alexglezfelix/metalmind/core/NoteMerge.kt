@@ -40,8 +40,12 @@ class MergedNote internal constructor(private val bom: Boolean, private val part
     /** La nota, con lo que se eligió para cada uno de [conflicts]. */
     fun bytes(choices: List<MergeChoice> = emptyList()): ByteArray {
         require(choices.size == conflicts.size) { "${conflicts.size} choques y ${choices.size} respuestas" }
+        return lines(choices).bytes()
+    }
+
+    internal fun lines(choices: List<MergeChoice>): NoteLines {
         val left = choices.iterator()
-        return bytes { conflict ->
+        return build { conflict ->
             when (left.next()) {
                 MergeChoice.Mine -> listOf(conflict.mine)
                 MergeChoice.Theirs -> listOf(conflict.theirs)
@@ -51,12 +55,12 @@ class MergedNote internal constructor(private val bom: Boolean, private val part
     }
 
     /** Lo de fuera como está, más los renglones que solo están en lo mío: para poner encima lo que se escribió después. */
-    internal fun replayed(): ByteArray = bytes { conflict ->
+    internal fun replayed(): NoteLines = build { conflict ->
         val old = conflict.base.toMutableList()
         listOf(conflict.theirs, Part.typed(conflict.mine.texts.filterNot(old::remove)))
     }
 
-    private fun bytes(choose: (Part.Conflict) -> List<Part.Lines>): ByteArray {
+    private fun build(choose: (Part.Conflict) -> List<Part.Lines>): NoteLines {
         val chosen = parts.flatMap { part ->
             when (part) {
                 is Part.Lines -> listOf(part)
@@ -77,7 +81,7 @@ class MergedNote internal constructor(private val bom: Boolean, private val part
             near = lines[i]?.end?.ifEmpty { null } ?: near
             if (ends[i] == null) ends[i] = near ?: "\n"
         }
-        return NoteLines(bom, texts.mapIndexed { i, text -> NoteLine(text, if (i == texts.lastIndex) "" else ends[i]!!) }).bytes()
+        return NoteLines(bom, texts.mapIndexed { i, text -> NoteLine(text, if (i == texts.lastIndex) "" else ends[i]!!) })
     }
 }
 
