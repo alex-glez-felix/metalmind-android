@@ -266,8 +266,10 @@ private fun CaptureScreen(
     val canSave = if (isDaily) own().text.isNotBlank() else text.isNotBlank()
 
     // Lo compartido no es el borrador: se guarda o se descarta en el momento.
+    // Ya guardado y cerrándose, tampoco: el teclado puede entregar otra vez lo que componía.
+    var closing by remember { mutableStateOf(false) }
     fun keepDraft() {
-        if (!entry.isShare) draft.save(own())
+        if (!entry.isShare && !closing) draft.save(own())
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { keepDraft() }
     // Atrás vuelve a donde se estaba: a Inicio, o fuera de la app si se abrió directo.
@@ -504,7 +506,10 @@ private fun CaptureScreen(
                     val message = (if (isTemplate) templateSaved else savedFormat).format(outcome.name)
                     if (entry.isShare || entry.kind != CaptureDraft.Kind.Note) {
                         // Al cerrarse, la captura guarda lo que haya como borrador: ya no lo es.
-                        if (!entry.isShare) field = TextFieldValue()
+                        if (!entry.isShare) {
+                            draft.save(Writing(""))
+                            closing = true
+                        }
                         // Guardar devuelve a la app de donde se compartió, o a Inicio.
                         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                         onClose()
