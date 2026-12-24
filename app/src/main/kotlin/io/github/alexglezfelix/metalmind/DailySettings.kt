@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -33,8 +33,9 @@ fun DailySettings(settings: VaultSettings, tree: Uri) {
     val context = LocalContext.current
     var daily by remember { mutableStateOf(settings.daily) }
     var editing by rememberSaveable { mutableStateOf<DailyField?>(null) }
-    val templates by produceState<List<String>?>(null, tree) {
-        value = NoteTemplate.list(Vaults.cached(context, tree), settings.templatesFolder).map { it.name }
+    var templates by remember(tree) { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(tree) {
+        templates = NoteTemplate.list(Vaults.cached(context, tree), settings.templatesFolder).map { it.name }
     }
 
     fun with(field: DailyField, text: String): DailyNote = when (field) {
