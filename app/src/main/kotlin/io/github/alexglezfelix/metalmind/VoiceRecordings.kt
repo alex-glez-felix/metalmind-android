@@ -13,9 +13,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.alexglezfelix.metalmind.core.AudioRecordings
+import io.github.alexglezfelix.metalmind.core.ChosenFolder
+import io.github.alexglezfelix.metalmind.core.ChosenFolder.Child
 import io.github.alexglezfelix.metalmind.core.LocalRecordings
 import io.github.alexglezfelix.metalmind.core.OpenRecordings
 import io.github.alexglezfelix.metalmind.core.RecordingsFolder
+import io.github.alexglezfelix.metalmind.core.folderIn
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -82,7 +85,7 @@ private suspend fun rescueRecordings(context: Context, tree: Uri) = withContext(
 
 /** `recordings/` dentro de [tree], con el Storage Access Framework; la crea si falta. */
 private class SafRecordings(private val resolver: ContentResolver, private val tree: Uri) : RecordingsFolder {
-    private val dir: Uri by lazy { recordingsFolder() }
+    private val dir: Uri by lazy { document(AudioRecordings.folderIn(Chosen())) }
 
     override fun names(): List<String> = children(dir).map { it.name }
 
@@ -113,18 +116,26 @@ private class SafRecordings(private val resolver: ContentResolver, private val t
     }
 
     private fun find(name: String): Uri =
-        children(dir).firstOrNull { it.name == name }?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it.id) }
+        children(dir).firstOrNull { it.name == name }?.let { document(it.id) }
             ?: throw IOException("$name ya no está en ${AudioRecordings.FOLDER}/")
 
-    private fun recordingsFolder(): Uri {
-        val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        return children(root).firstOrNull { it.isFolder && it.name == AudioRecordings.FOLDER }
-            ?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it.id) }
-            ?: DocumentsContract.createDocument(resolver, root, Document.MIME_TYPE_DIR, AudioRecordings.FOLDER)
-            ?: throw IOException("no se pudo crear ${AudioRecordings.FOLDER}/")
+    private inner class Chosen : ChosenFolder {
+        private val root = document(DocumentsContract.getTreeDocumentId(tree))
+
+        override fun children(): List<Child> = children(root)
+
+        override fun createFolder(name: String): Child {
+            val uri = DocumentsContract.createDocument(resolver, root, Document.MIME_TYPE_DIR, name)
+                ?: throw IOException("no se pudo crear $name/")
+            return Child(DocumentsContract.getDocumentId(uri), displayName(uri) ?: name, isFolder = true)
+        }
+
+        override fun delete(child: Child) {
+            DocumentsContract.deleteDocument(resolver, document(child.id))
+        }
     }
 
-    private class Child(val id: String, val name: String, val isFolder: Boolean)
+    private fun document(id: String): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
 
     private fun children(parent: Uri): List<Child> {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent))

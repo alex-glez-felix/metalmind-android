@@ -152,7 +152,7 @@ class VoiceRecordingsDeviceTest {
             null, null, null,
         )!!.use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) } }
         val root = DocumentsContract.getTreeDocumentId(tree)
-        val id = children(root).firstOrNull { it.second == AudioRecordings.FOLDER }?.first ?: return emptyList()
+        val id = children(root).firstOrNull { it.second.equals(AudioRecordings.FOLDER, ignoreCase = true) }?.first ?: return emptyList()
         return children(id)
     }
 }
