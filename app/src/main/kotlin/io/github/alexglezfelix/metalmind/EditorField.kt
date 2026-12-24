@@ -1,0 +1,285 @@
+package io.github.alexglezfelix.metalmind
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import androidx.annotation.RequiresApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.viewinterop.AndroidView
+import io.github.alexglezfelix.metalmind.core.LocalEdit
+import io.github.alexglezfelix.metalmind.core.LinkSuggestion
+import io.github.alexglezfelix.metalmind.core.LocalEdits
+import io.github.alexglezfelix.metalmind.core.TagSuggestion
+import io.github.alexglezfelix.metalmind.core.VaultIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
+
+/**
+ * El campo donde se edita una nota entera. Es un `EditText` y no un campo de
+ * Compose, que con una nota larga tarda más de un segundo por tecla (docs/edicion.md §8).
+ *
+ * Compose solo se entera de lo poco que cambia fuera del campo ([query],
+ * [changes]): así una tecla no vuelve a armar la pantalla.
+ */
+@Stable
+class EditorState(text: String, cursor: Int) {
+    /** El `#tag` o el `[[link]]` donde está el cursor. */
+    var query by mutableStateOf<LocalEdits.Query?>(null)
+        private set
+
+    /** Sube con cada cambio del texto. */
+    var changes by mutableIntStateOf(0)
+        private set
+
+    private var view: EditText? = null
+    private var kept = text
+    private var keptCursor = cursor
+
+    /** Una copia de lo escrito. */
+    val text: String get() = view?.text?.toString() ?: kept
+    val cursor: Int get() = view?.selectionEnd ?: keptCursor
+
+    fun format(format: Format) = edit { field -> LocalEdits.format(field.text, field.selectionStart, field.selectionEnd, format::apply) }
+
+    /** Pone lo elegido en vez de lo que se estaba escribiendo. */
+    fun accept(name: String) = edit { query?.accept(name) }
+
+    /** Cambia el texto por [text], tocando solo lo que es distinto: el cursor sigue donde estaba. */
+    fun replaceAll(text: String) {
+        val field = view
+        if (field == null) {
+            kept = text
+            keptCursor = keptCursor.coerceIn(0, text.length)
+            return
+        }
+        val old = field.text
+        val shorter = minOf(old.length, text.length)
+        var head = 0
+        while (head < shorter && old[head] == text[head]) head++
+        var tail = 0
+        while (tail < shorter - head && old[old.length - 1 - tail] == text[text.length - 1 - tail]) tail++
+        BaseInputConnection.removeComposingSpans(old)
+        silent = true
+        old.replace(head, old.length - tail, text, head, text.length - tail)
+        silent = false
+        selectionChanged(field)
+    }
+
+    /** A escribir: el foco y el teclado. */
+    fun focus() {
+        val field = view ?: return
+        field.requestFocus()
+        // Hasta que la ventana lo sabe, el teclado no sale.
+        field.post { field.context.getSystemService(InputMethodManager::class.java).showSoftInput(field, 0) }
+    }
+
+    /** Un cambio que no escribió la persona. */
+    internal var silent = false
+
+    private fun edit(change: (EditText) -> LocalEdit?) {
+        val field = view ?: return
+        change(field)?.let { field.apply(it) }
+    }
+
+    internal fun attach(field: EditText) {
+        field.setText(kept)
+        field.setSelection(keptCursor.coerceIn(0, field.length()))
+        view = field
+        kept = ""
+    }
+
+    internal fun detach() {
+        kept = text
+        keptCursor = cursor
+        view = null
+    }
+
+    internal fun textChanged() {
+        changes++
+    }
+
+    internal fun selectionChanged(field: EditText) {
+        query = if (field.selectionStart == field.selectionEnd) LocalEdits.query(field.text, field.selectionEnd) else null
+    }
+
+    internal companion object {
+        fun EditText.apply(change: LocalEdit) {
+            // Lo que el teclado tuviera a medias ya no está donde cree.
+            BaseInputConnection.removeComposingSpans(text)
+            beginBatchEdit()
+            text.replace(change.start, change.end, change.text)
+            setSelection(change.selectionStart, change.selectionEnd)
+            endBatchEdit()
+        }
+    }
+}
+
+/** Las sugerencias para lo que se escribe. Se buscan fuera del hilo principal: las de antes siguen hasta que llegan. */
+@Composable
+fun rememberSuggestions(editor: EditorState, index: VaultIndex): (@Composable () -> Unit)? {
+    var tags by remember { mutableStateOf(emptyList<TagSuggestion>()) }
+    var links by remember { mutableStateOf(emptyList<LinkSuggestion>()) }
+    LaunchedEffect(editor, index) {
+        snapshotFlow { editor.query }.collectLatest { query ->
+            when (query) {
+                null -> {
+                    tags = emptyList()
+                    links = emptyList()
+                }
+                is LocalEdits.Query.Tag -> {
+                    tags = withContext(Dispatchers.Default) { index.suggestions(query.prefix) }
+                    links = emptyList()
+                }
+                is LocalEdits.Query.Link -> {
+                    links = withContext(Dispatchers.Default) { index.linkSuggestions(query.prefix) }
+                    tags = emptyList()
+                }
+            }
+        }
+    }
+    return when {
+        links.isNotEmpty() -> ({ LinkSuggestions(links) { editor.accept(it.target) } })
+        tags.isNotEmpty() -> ({ TagSuggestions(tags) { editor.accept(it.name) } })
+        else -> null
+    }
+}
+
+@Composable
+fun EditorField(state: EditorState, onSave: () -> Unit, modifier: Modifier = Modifier) {
+    val look = LocalLook.current
+    val reading = LocalReading.current
+    val accent = MaterialTheme.colorScheme.primary
+    val style = reading.of(MaterialTheme.typography.bodyLarge)
+    AndroidView(
+        factory = { NoteEditText(it, state) },
+        update = { field ->
+            field.onSave = onSave
+            field.setTextColor(look.note.text.toArgb())
+            field.highlightColor = accent.copy(alpha = 0.3f).toArgb()
+            field.setHintTextColor(accent.toArgb())
+            field.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.fontSize.value)
+            field.setLineSpacing(0f, 1.2f)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) field.tintHandles(accent.toArgb())
+            val side = (reading.padding.value * field.resources.displayMetrics.density).toInt()
+            if (field.paddingLeft != side) field.setPadding(side, side / 2, side, side / 2)
+        },
+        onRelease = { state.detach() },
+        modifier = modifier,
+    )
+}
+
+@SuppressLint("AppCompatCustomView", "ViewConstructor")
+internal class NoteEditText(context: Context, private val state: EditorState) : EditText(context) {
+    var onSave: () -> Unit = {}
+
+    /** `super` llama a [onSelectionChanged] antes de que esto exista. */
+    private val ready = true
+
+    init {
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+            InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
+        gravity = Gravity.TOP
+        background = ColorDrawable(0)
+        isVerticalScrollBarEnabled = true
+        // El texto no va en el estado de la pantalla: con una nota larga, Android cierra la app.
+        isSaveEnabled = false
+        freezesText = false
+        // Un tamaño fijo, que Compose cambia por el que hay: con «ajustarse al
+        // contenido», cada tecla vuelve a medir la nota y la pantalla.
+        layoutParams = ViewGroup.LayoutParams(0, 0)
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
+        state.attach(this)
+        addTextChangedListener(Enter())
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    fun tintHandles(color: Int) {
+        val cursor = GradientDrawable().apply {
+            setColor(color)
+            setSize((2 * resources.displayMetrics.density).toInt(), 0)
+        }
+        textCursorDrawable = cursor
+        for (handle in listOf(textSelectHandle, textSelectHandleLeft, textSelectHandleRight)) handle?.mutate()?.setTint(color)
+    }
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        @Suppress("SENSELESS_COMPARISON")
+        if (ready && state != null) state.selectionChanged(this)
+    }
+
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        val format = Format.forShortcut(androidx.compose.ui.input.key.KeyEvent(event))
+        return when {
+            format != null -> true.also { state.format(format) }
+            keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_S -> true.also { onSave() }
+            else -> super.onKeyShortcut(keyCode, event)
+        }
+    }
+
+    /** Sigue la lista cuando lo que se escribió es solo un salto de línea, y avisa de cada cambio. */
+    private inner class Enter : TextWatcher {
+        private var composing = false
+        private var broke = -1
+        private var continuing = false
+
+        override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
+            val from = BaseInputConnection.getComposingSpanStart(text)
+            composing = from in 0..start
+        }
+
+        override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
+            broke = -1
+            if (continuing || state.silent || count == 0) return
+            val end = start + count
+            if (s[end - 1] != '\n') return
+            // Una palabra con su salto solo vale si el teclado la tenía a medias; si no, se pegó.
+            if (count > 1 && (!composing || (start until end - 1).any { s[it] == '\n' })) return
+            broke = end
+        }
+
+        override fun afterTextChanged(s: Editable) {
+            val at = broke
+            broke = -1
+            if (at >= 0) {
+                LocalEdits.newline(s, at)?.let {
+                    continuing = true
+                    with(EditorState) { apply(it) }
+                    continuing = false
+                }
+            }
+            if (!continuing && !state.silent) {
+                state.textChanged()
+                state.selectionChanged(this@NoteEditText)
+            }
+        }
+    }
+}

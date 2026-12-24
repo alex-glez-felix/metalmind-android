@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -67,6 +69,13 @@ fun NoteList(
     // Con cada lectura del vault, las fechas se vuelven a decir desde ahora.
     val now = remember(notes, vault.refreshes) { ZonedDateTime.now() }
 
+    val context = LocalContext.current
+    val drafts by Editing.unsaved.collectAsState()
+    val unsaved = remember(drafts) {
+        val tree = VaultSettings(context).folder
+        if (tree == null) emptySet() else drafts.mapNotNullTo(HashSet()) { Appending.id(tree, it) }
+    }
+
     fun LazyListScope.rows(rows: List<NoteRow>) {
         items(rows, key = { "nota:${it.id}" }, contentType = { "nota" }) { note ->
             NoteItem(
@@ -74,6 +83,7 @@ fun NoteList(
                 date = remember(note, now) { RelativeDate.of(note.modified, now) },
                 pinned = note.path in pinned,
                 opened = note.id == opened,
+                unsaved = note.id in unsaved,
                 onOpen = { onOpen(note.id) },
                 onTogglePin = { onTogglePin(note.path) },
             )
@@ -129,6 +139,7 @@ private fun NoteItem(
     date: String,
     pinned: Boolean,
     opened: Boolean,
+    unsaved: Boolean,
     onOpen: () -> Unit,
     onTogglePin: () -> Unit,
 ) {
@@ -163,6 +174,13 @@ private fun NoteItem(
                         modifier = Modifier.size(16.dp),
                     )
                 }
+            }
+            if (unsaved) {
+                Text(
+                    stringResource(R.string.daily_unsaved),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
             if (remember(note.path) { SyncConflict.of(note.path) != null }) {
                 Text(

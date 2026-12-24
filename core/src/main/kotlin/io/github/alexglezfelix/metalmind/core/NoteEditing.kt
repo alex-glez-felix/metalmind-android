@@ -35,15 +35,16 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     @Synchronized
     fun open(note: String): Opened? {
         resolve(note)
-        drafts.load(note)?.let { return Opened.Draft(it) }
+        drafts.load(note)?.let { return Opened.Draft(it, unsaved = true) }
         val bytes = writer.read(note) ?: return null
         if (bytes.size > NoteEditor.MAX_NOTE_BYTES) return Opened.NotEditable(EditResult.Reason.TooBig)
         val lines = NoteLines.of(bytes) ?: return Opened.NotEditable(EditResult.Reason.NotText)
-        return Opened.Draft(NoteDraft(note, bytes, lines.text, 0))
+        return Opened.Draft(NoteDraft(note, bytes, lines.text, 0), unsaved = false)
     }
 
     sealed interface Opened {
-        class Draft(val draft: NoteDraft) : Opened
+        /** [unsaved], si había algo escrito de antes. */
+        class Draft(val draft: NoteDraft, val unsaved: Boolean) : Opened
         class NotEditable(val reason: EditResult.Reason) : Opened
     }
 

@@ -19,11 +19,10 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -46,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -71,7 +71,8 @@ import kotlinx.coroutines.withContext
  * Una nota del vault para leer: el markdown renderizado por bloques (ver
  * [NoteMarkdown] y [NoteBlock]), con los `#tag`, los `[[links]]` y las URL
  * tocables. El texto se puede seleccionar para copiarlo. Si se permite modificar
- * notas, un botón agrega texto al final ([AppendBar]).
+ * notas, desde aquí se edita ([EditorScreen]) o se le agrega algo al final
+ * ([AppendBar]); si no, los mismos botones dicen dónde permitirlo.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,10 +85,11 @@ fun NoteScreen(
     onOpen: (String) -> Unit,
     snackbar: SnackbarHostState,
     actions: @Composable RowScope.() -> Unit,
+    onSettings: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Abrir ya el campo para agregar al final; [onAppending], cuando se abrió. */
-    appendNow: Boolean = false,
-    onAppending: () -> Unit = {},
+    /** Qué abrir ya; [onStarted], cuando se abrió. */
+    start: NoteStart? = null,
+    onStarted: () -> Unit = {},
 ) {
     val document = note?.let { rememberDocument(it.text) }
     val look = LocalLook.current
@@ -113,16 +115,41 @@ fun NoteScreen(
     outline?.let { current ->
         if (headings.isNotEmpty()) NoteOutline(headings, current, ::goTo, onClose = { outline = null })
     }
-    val append = rememberAppendState(note)
+    val context = LocalContext.current
+    val uri = rememberEditableUri(note)
+    val editor = rememberNoteEditorState(uri)
+    val append = rememberAppendState(uri)
+    var explaining by rememberSaveable { mutableStateOf(false) }
+    if (explaining) {
+        EditingOffDialog(
+            onSettings = {
+                explaining = false
+                onSettings()
+            },
+            onDismiss = { explaining = false },
+        )
+    }
+    fun edit(cursor: (String) -> Int) {
+        if (uri == null) {
+            explaining = true
+            return
+        }
+        scope.launch {
+            editor.open(context, uri, cursor)?.let { snackbar.showSnackbar(it, duration = SnackbarDuration.Long) }
+        }
+    }
     fun startAppending(state: AppendState) {
         state.open = true
         state.asked = true
         scope.launch { list.showEnd(pieces.size) }
     }
-    LaunchedEffect(append, appendNow, document) {
-        if (!appendNow || append == null || document == null) return@LaunchedEffect
-        startAppending(append)
-        onAppending()
+    LaunchedEffect(append, start, document) {
+        if (start == null || document == null) return@LaunchedEffect
+        when (start) {
+            NoteStart.Edit -> edit { it.length }
+            NoteStart.Append -> if (append != null) startAppending(append) else explaining = true
+        }
+        onStarted()
     }
     // Lo que decía la nota al guardar: cuando diga otra cosa, a ver lo agregado.
     var before by remember(note?.id) { mutableStateOf<String?>(null) }
@@ -130,6 +157,18 @@ fun NoteScreen(
         if (before == null || before == note?.text || pieces.isEmpty()) return@LaunchedEffect
         before = null
         list.showEnd(pieces.size)
+    }
+    editor.session?.let { session ->
+        EditorScreen(
+            session = session,
+            title = note?.title.orEmpty(),
+            index = vault.index ?: VaultIndex.EMPTY,
+            snackbar = snackbar,
+            onSaved = vault::refresh,
+            onClose = editor::close,
+            modifier = modifier,
+        )
+        return
     }
     val headingMissing = stringResource(R.string.heading_missing)
     // `[[#Título]]` no sale de la nota; los demás links, sí.
@@ -163,10 +202,11 @@ fun NoteScreen(
         },
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
-            if (append != null && !append.open) {
-                FloatingActionButton(
-                    onClick = { startAppending(append) },
-                ) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.append)) }
+            if (note != null && document != null && append?.open != true) {
+                EditButtons(
+                    onEdit = { edit { 0 } },
+                    onAppend = { if (append != null) startAppending(append) else explaining = true },
+                )
             }
         },
         bottomBar = {
@@ -194,6 +234,7 @@ fun NoteScreen(
         }
         // Sin la nota armada no hay lista: vacía, olvidaría por dónde iba.
         if (document == null || formulas == null) return@Scaffold
+        if (editor.opening) LinearProgressIndicator(Modifier.padding(padding).fillMaxWidth())
         BoxWithConstraints(Modifier.padding(padding)) {
             val width = constraints.maxWidth - with(LocalDensity.current) { (LocalReading.current.padding * 2).roundToPx() }
             val text = rememberNoteText(look, tagColors, width, formulas, onTag, followLink, snackbar)
@@ -204,14 +245,17 @@ fun NoteScreen(
                 text = text,
                 images = remember(vault.images, note.path) { NoteImages(vault.images, note.path) },
                 links = links,
-                // Que el botón no tape el final.
-                bottom = if (append != null && !append.open) 88.dp else 8.dp,
+                // Que los botones no tapen el final.
+                bottom = if (append?.open != true) 144.dp else 8.dp,
                 onTag = onTag,
                 onOpen = onOpen,
             )
         }
     }
 }
+
+/** Lo que se puede pedir al abrir una nota: editarla desde el final, o agregarle algo. */
+enum class NoteStart { Edit, Append }
 
 /** La nota en bloques. Una corta, enseguida; una larga, en otro hilo, y `null` mientras tanto. */
 @Composable
