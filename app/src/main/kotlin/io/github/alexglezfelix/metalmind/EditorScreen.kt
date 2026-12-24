@@ -53,8 +53,11 @@ import io.github.alexglezfelix.metalmind.core.EditorResult
 import io.github.alexglezfelix.metalmind.core.VaultIndex
 import java.io.IOException
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -164,10 +167,9 @@ fun EditorScreen(
         scope.launch {
             val result = session.save()
             if (result != null) saved()
+            Editing.tell(session.note, result)
             if (result is EditorResult.Saved && result.joined == null) {
                 snackbar.showSnackbar(context.getString(R.string.editor_saved), duration = SnackbarDuration.Short)
-            } else {
-                Editing.tell(session.note, result)
             }
         }
     }
@@ -185,6 +187,7 @@ fun EditorScreen(
                         scope.launch {
                             try {
                                 session.discard()
+                                Editing.tell(session.note, null)
                                 onClose()
                             } catch (_: IOException) {
                                 snackbar.showSnackbar(context.getString(R.string.editor_discard_failed), duration = SnackbarDuration.Long)
@@ -257,11 +260,12 @@ fun EditorNotices(tree: Uri, snackbar: SnackbarHostState, onChanged: () -> Unit,
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val changed by rememberUpdatedState(onChanged)
     val open by rememberUpdatedState(onOpen)
+    val scope = rememberCoroutineScope()
     LaunchedEffect(tree, snackbar, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            Editing.notices.collect { all ->
-                // Los de otra carpeta esperan a que se vuelva a ella.
-                val notice = all.firstOrNull { Appending.id(tree, it.note) != null } ?: return@collect
+            // Los de otra carpeta esperan a que se vuelva a ella. El que deja de valer se quita.
+            Editing.notices.map { all -> all.firstOrNull { Appending.id(tree, it.note) != null } }.distinctUntilChanged().collectLatest { notice ->
+                if (notice == null) return@collectLatest
                 val joined = (notice.result as? EditorResult.Saved)?.joined
                 val message = message(context, notice.result).orEmpty()
                 val answer = snackbar.showSnackbar(
@@ -269,16 +273,17 @@ fun EditorNotices(tree: Uri, snackbar: SnackbarHostState, onChanged: () -> Unit,
                     actionLabel = if (joined != null) context.getString(R.string.editor_unjoin) else null,
                     duration = SnackbarDuration.Long,
                 )
+                if (joined != null && answer == SnackbarResult.ActionPerformed) scope.launch {
+                    val undone = Editing.separate(context, joined)
+                    changed()
+                    if (undone) {
+                        Editing.wanted.value = notice.note
+                        Appending.id(tree, notice.note)?.let(open)
+                    }
+                    snackbar.showSnackbar(context.getString(if (undone) R.string.editor_undone else R.string.editor_undo_failed), duration = SnackbarDuration.Long)
+                }
                 // Hasta aquí: si se salió de la app con el aviso puesto, sale otra vez al volver.
                 Editing.told(notice)
-                if (joined == null || answer != SnackbarResult.ActionPerformed) return@collect
-                val undone = Editing.separate(context, joined)
-                changed()
-                if (undone) {
-                    Editing.wanted.value = notice.note
-                    Appending.id(tree, notice.note)?.let(open)
-                }
-                snackbar.showSnackbar(context.getString(if (undone) R.string.editor_undone else R.string.editor_undo_failed), duration = SnackbarDuration.Long)
             }
         }
     }
