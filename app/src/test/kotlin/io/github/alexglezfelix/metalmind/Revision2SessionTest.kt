@@ -169,6 +169,8 @@ class Revision2SessionTest {
             val bad = must.filter { l -> end.count { it == l } != 1 }
             if (bad.isNotEmpty()) wrong += "semilla $seed sinEspacio=$noSpace ${bad.map { l -> l to end.count { it == l } }} quedó <${vault.text}>\n${log.joinToString("\n")}".replace("\n", "⏎")
         }
+        println("SESIONES, pierden ${wrong.count { Regex(", 0\\)").containsMatchIn(it.substringBefore(" quedó <")) }}, repiten ${wrong.count { !Regex(", 0\\)").containsMatchIn(it.substringBefore(" quedó <")) }}")
+        wrong.filter { !Regex(", 0\\)").containsMatchIn(it.substringBefore(" quedó <")) }.sortedBy { it.length }.take(3).forEach { println("REPITE $it") }
         println("SESIONES 60000, ${wrong.size} mal; sin fallos de espacio ${wrong.count { "sinEspacio=false" in it }}")
         assertEquals(emptyList(), (wrong.filter { "sinEspacio=false" in it }.sortedBy { it.length }.take(3) + wrong.filter { "sinEspacio=true" in it }.sortedBy { it.length }.take(2)), "${wrong.size}")
     }
