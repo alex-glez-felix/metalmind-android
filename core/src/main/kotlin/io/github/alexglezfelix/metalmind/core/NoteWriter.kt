@@ -52,6 +52,9 @@ class PendingEdit(
 
         /** Los campos de la página de un tag. */
         Page,
+
+        /** Una casilla. */
+        Check,
     }
 }
 
@@ -423,6 +426,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
                 is Rewrite -> PendingEdit.Kind.Rewrite
                 is NoteEdit.Restore -> PendingEdit.Kind.Restore
                 is NoteEdit.PageFields -> PendingEdit.Kind.Page
+                is NoteEdit.Check -> PendingEdit.Kind.Check
                 is NoteEdit.Append, is NoteEdit.ReplaceLine -> PendingEdit.Kind.Append
             }
 
@@ -433,8 +437,8 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
                 is Rewrite -> text
                 // Lo escrito está en su borrador.
                 is NoteEdit.Restore -> ""
-                // Se elige otra vez en un momento.
-                is NoteEdit.PageFields -> ""
+                // Se elige o se toca otra vez en un momento.
+                is NoteEdit.PageFields, is NoteEdit.Check -> ""
             }
     }
 }

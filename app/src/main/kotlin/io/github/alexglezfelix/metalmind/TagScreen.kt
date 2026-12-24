@@ -303,7 +303,7 @@ private suspend fun saveTagPage(context: Context, tree: Uri, folder: String, tag
                 val created = NewFile.create(SafNoteFolder(context.contentResolver, tree).subfolder(folder), tag.name, TagPageEdit.create(changes))
                 return@withContext if (created) TagSaved.Done else TagSaved.Changed
             }
-            when (val result = Editing.get(context).changePage(Appending.uri(tree, page), NoteEdit.PageFields(tag.page, changes))) {
+            when (val result = Editing.get(context).change(Appending.uri(tree, page), NoteEdit.PageFields(tag.page, changes))) {
                 SaveResult.Saved, SaveResult.Same -> TagSaved.Done
                 is SaveResult.NotEditable -> TagSaved.Failed(notEditable(context, result.reason))
                 SaveResult.Changed, SaveResult.Gone, is SaveResult.Unresolved, is SaveResult.Conflict, is SaveResult.Unfinished -> TagSaved.Changed
