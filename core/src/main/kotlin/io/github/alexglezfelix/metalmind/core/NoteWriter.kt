@@ -123,7 +123,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
      */
     @Synchronized
     fun save(note: String, edit: NoteEdit, onSaved: (PendingEdit) -> Unit = {}): SaveResult {
-        journal.get(note)?.let { if (recover(it) != Recovery.Saved) return SaveResult.Unresolved(it) }
+        pending(note)?.let { if (recover(it) != Recovery.Saved) return SaveResult.Unresolved(it) }
         // Agregar vale en cualquier versión: si cambió justo ahora, se intenta sobre la nueva.
         repeat(ATTEMPTS) {
             val before = files.read(note) ?: return SaveResult.Gone
@@ -136,12 +136,13 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
             }
             val pending = PendingEdit(note, edit.text, before, after, edit.kind)
             journal.put(pending)
+            done -= note
             try {
                 when (overwrite(note, before, after)) {
                     Overwrite.Written -> {
                         if (files.read(note)?.contentEquals(after) != true) return SaveResult.Unfinished(pending, null)
                         onSaved(pending)
-                        journal.remove(note)
+                        finish(pending)
                         return SaveResult.Saved
                     }
                     Overwrite.Gone -> {
@@ -163,7 +164,31 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
 
     /** Las ediciones que no se sabe si terminaron. */
     @Synchronized
-    fun unresolved(): List<PendingEdit> = journal.all()
+    fun unresolved(): List<PendingEdit> = journal.all().filterNot(::isDone)
+
+    private fun pending(note: String) = journal.get(note)?.takeUnless(::isDone)
+
+    /** Las que quedaron en su nota, comprobadas y dichas, y que no se pudieron quitar de [journal]. */
+    private val done = HashMap<String, PendingEdit>()
+
+    /** La nota ya tiene [edit]: que falle quitar la anotación no la hace menos guardada. */
+    private fun finish(edit: PendingEdit) {
+        done[edit.note] = edit
+        isDone(edit)
+    }
+
+    /** Si solo falta quitar la anotación de [edit]; lo intenta otra vez. */
+    private fun isDone(edit: PendingEdit): Boolean {
+        val known = done[edit.note] ?: return false
+        if (!known.after.contentEquals(edit.after) || !known.before.contentEquals(edit.before)) return false
+        try {
+            journal.remove(edit.note)
+            done -= edit.note
+        } catch (_: IOException) {
+            // La próxima vez.
+        }
+        return true
+    }
 
     /**
      * Cómo quedó una edición sin terminar. Solo escribe si la nota es una
@@ -196,7 +221,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
             result == null -> Recovery.Gone
             result.contentEquals(edit.after) -> {
                 if (onSaved != null) onSaved() else owners.forEach { it(edit) }
-                journal.remove(edit.note)
+                finish(edit)
                 Recovery.Saved
             }
             result.contentEquals(edit.before) -> Recovery.NotApplied

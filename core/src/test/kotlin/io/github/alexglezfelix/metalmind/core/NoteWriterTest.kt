@@ -287,6 +287,25 @@ class NoteWriterTest {
     }
 
     @Test
+    fun `si solo falla quitar la anotación, la nota está guardada`() {
+        var stuck = true
+        val journal = object : EditJournal by FileEditJournal(dir) {
+            override fun remove(note: String) = if (stuck) throw IOException("EIO") else FileEditJournal(dir).remove(note)
+        }
+        val disk = Disk().apply { text = "a\n" }
+        val writer = NoteWriter(disk, journal)
+        assertEquals(SaveResult.Saved, writer.save(NOTE, NoteEdit.Append("b")))
+        assertEquals("a\nb\n", disk.text)
+        // Ya se dijo: no hay nada que resolver, ni que devolver.
+        assertEquals(emptyList(), writer.unresolved())
+        assertEquals(SaveResult.Saved, writer.save(NOTE, NoteEdit.Append("c")))
+        stuck = false
+        assertEquals(emptyList(), writer.unresolved())
+        assertEquals("a\nb\nc\n", disk.text)
+        assertEquals(emptyList(), dir.listFiles().orEmpty().toList())
+    }
+
+    @Test
     fun `olvidar una edición a medias devuelve la nota, y si no se puede no la olvida`() {
         for ((note, edit) in cases) {
             var cut = 0
