@@ -153,6 +153,36 @@ class NoteAppenderTest {
     }
 
     @Test
+    fun `un borrador no se escribe encima de lo que no se leyó`() {
+        val disk = Disk()
+        val drafts = Drafts(disk)
+        // Nadie más escribió.
+        assertEquals("uno", drafts.change(NOTE, "", "uno"))
+        // Quien leyó antes de eso no lo pisa: suma lo suyo, y vacío no suma nada.
+        assertEquals("uno\ndos", drafts.change(NOTE, "", "dos"))
+        assertEquals("uno\ndos", drafts.change(NOTE, "", ""))
+        // Ya se agregó a la nota: solo queda lo que se escribió después.
+        drafts.texts[NOTE] = ""
+        assertEquals("y más", drafts.change(NOTE, "uno\ndos", "uno\ndos\ny más"))
+        assertEquals("y más", drafts.load(NOTE))
+        // Un renglón que está dentro de otra palabra no es el mismo.
+        drafts.texts[NOTE] = "así"
+        assertEquals("así\nsí", drafts.change(NOTE, "", "sí"))
+    }
+
+    @Test
+    fun `agregar no se lleva lo que dejó otra pantalla`() {
+        val disk = Disk().apply { text = "a\n" }
+        val drafts = Drafts(disk).apply { texts[NOTE] = "de otra pantalla" }
+        assertEquals(AppendResult.Saved, appender(disk, drafts).append(NOTE, "mío"))
+        assertEquals("a\nmío\n" to "de otra pantalla", disk.text to drafts.load(NOTE))
+        // Si falla, quedan las dos cosas.
+        disk.text = null
+        assertEquals(AppendResult.Gone, appender(disk, drafts).append(NOTE, "mío"))
+        assertEquals("mío\nde otra pantalla", drafts.load(NOTE))
+    }
+
+    @Test
     fun `avisa si la nota termina dentro de algo sin cerrar`() {
         for (open in listOf("a\n```\nx", "```kotlin\n", "~~~\n```\n")) assertTrue(NoteAppender.endsInside(open), open)
         for (closed in listOf("", "hola", "```\nx\n```\n", "- a\n- b", "> cita\n", "# T", "| a | b |\n|--|--|\n| 1 | 2 |\n", "$$\nx\n$$\n", "$$\nsin cerrar es texto\n", "---\na: 1\n---\n", "`x")) {
