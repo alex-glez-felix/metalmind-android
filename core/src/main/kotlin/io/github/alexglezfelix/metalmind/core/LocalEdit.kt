@@ -19,6 +19,17 @@ object LocalEdits {
         return change(window, done.text, from, done.start, done.end)
     }
 
+    /**
+     * Si los [count] caracteres que hay ahora desde [start] son un Enter, y no
+     * algo pegado: solo el salto, o la palabra que el teclado tenía a medias
+     * desde [composing] (-1, ninguna), quizá corregida, con el salto detrás.
+     */
+    fun typedBreak(text: CharSequence, start: Int, count: Int, composing: Int): Boolean {
+        val end = start + count
+        if (count == 0 || text[end - 1] != '\n') return false
+        return count == 1 || composing in 0..start && (start until end - 1).none { text[it] == '\n' }
+    }
+
     /** Lo que hace Enter en una lista, con el salto ya escrito antes de [cursor]; ver [Formatting.newline]. */
     fun newline(text: CharSequence, cursor: Int): LocalEdit? {
         if (cursor < 1 || text[cursor - 1] != '\n') return null

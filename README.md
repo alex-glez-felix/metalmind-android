@@ -117,7 +117,7 @@ Sobre el teclado hay una barra con negrita, cursiva, lista, checkbox y código. 
 
 - **Negrita, cursiva y código** envuelven lo seleccionado; con varias líneas, el código va en un bloque ```` ``` ````. Si lo seleccionado ya tiene ese formato (o una parte), lo quitan. Sin selección escriben el par de marcas con el cursor en medio, y al tocar otra vez el cursor sale del par para seguir escribiendo sin formato.
 - **Lista y checkbox** se ponen al inicio del renglón (o de todos los seleccionados), y tocar otra vez los quita. Una lista pasa a checkbox y al revés. Con el cursor al final de un elemento, empiezan otro debajo, igual que `Enter`; tocar otra vez en ese elemento vacío lo borra. Para quitarle la marca a un elemento con texto, pon el cursor dentro del renglón.
-- `Enter` tras un elemento empieza otro igual, y en uno vacío termina la lista. Vale con el teclado en pantalla y con uno físico.
+- `Enter` tras un elemento empieza otro igual (en una lista con números, el que sigue), y en uno vacío termina la lista. Vale con el teclado en pantalla y con uno físico.
 
 | Atajo | Formato |
 | --- | --- |
