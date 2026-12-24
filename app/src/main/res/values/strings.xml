@@ -26,6 +26,15 @@
     <string name="link_missing">No hay ninguna nota «%1$s».</string>
     <string name="outline">Índice</string>
     <string name="heading_missing">Esta nota no tiene «%1$s».</string>
+    <string name="backlinks_searching">Buscando qué notas la enlazan…</string>
+    <plurals name="backlinks">
+        <item quantity="one">La enlaza %1$d nota</item>
+        <item quantity="other">La enlazan %1$d notas</item>
+    </plurals>
+    <plurals name="backlinks_more">
+        <item quantity="one">y %1$d renglón más</item>
+        <item quantity="other">y %1$d renglones más</item>
+    </plurals>
     <string name="copy_code">Copiar el código</string>
     <string name="copied">Copiado</string>
     <string name="image_missing">No está en el vault: %1$s</string>

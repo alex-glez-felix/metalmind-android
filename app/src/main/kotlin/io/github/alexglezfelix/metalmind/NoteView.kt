@@ -47,6 +47,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.alexglezfelix.metalmind.core.Backlink
 import io.github.alexglezfelix.metalmind.core.Frontmatter
 import io.github.alexglezfelix.metalmind.core.Heading
 import io.github.alexglezfelix.metalmind.core.IndexedNote
@@ -70,11 +71,13 @@ fun NoteScreen(
     onBack: () -> Unit,
     onTag: (String) -> Unit,
     onLink: (String) -> Unit,
+    onOpen: (String) -> Unit,
     snackbar: SnackbarHostState,
     actions: @Composable RowScope.() -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val document = note?.let { rememberDocument(it.text) }
+    val links = rememberBacklinks(vault.index, note?.id)
     val list = rememberLazyListState()
     val pieces = remember(document) { document?.let { notePieces(it.blocks) }.orEmpty() }
     // Dónde está cada bloque en la lista, que empieza con los tags.
@@ -137,7 +140,9 @@ fun NoteScreen(
             list = list,
             text = rememberNoteText(onTag, followLink, snackbar),
             images = remember(vault.images, note.path) { NoteImages(vault.images, note.path) },
+            links = links,
             onTag = onTag,
+            onOpen = onOpen,
             modifier = Modifier.padding(padding),
         )
     }
@@ -191,7 +196,9 @@ private fun NoteBody(
     list: LazyListState,
     text: NoteTextStyle,
     images: NoteImages,
+    links: List<Backlink>?,
     onTag: (String) -> Unit,
+    onOpen: (String) -> Unit,
     modifier: Modifier,
 ) {
     val clipboard = LocalClipboardManager.current
@@ -202,6 +209,7 @@ private fun NoteBody(
                 // Siempre está, aunque no haya tags: los bloques empiezan en el elemento 1.
                 item(contentType = "tags") { DisableSelection { NoteTags(tags, onTag) } }
                 items(pieces.size, contentType = { pieces[it].block::class }) { NoteBlock(pieces, it, text, images) }
+                backlinks(links, onOpen)
             }
         }
     }

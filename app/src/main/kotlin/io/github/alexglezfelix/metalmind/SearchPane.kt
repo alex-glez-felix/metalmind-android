@@ -138,6 +138,11 @@ class SearchState(
         return true
     }
 
+    /** Abre una nota encima de la que se ve, como un `[[link]]`. */
+    fun open(id: String) {
+        opened = opened + id
+    }
+
     /** Vuelve a la nota anterior. `false` si no había ninguna abierta. */
     fun back(): Boolean {
         if (opened.isEmpty()) return false
@@ -296,6 +301,7 @@ fun OpenNote(state: SearchState, pins: PinnedNotes, modifier: Modifier = Modifie
             onLink = { target ->
                 if (!state.follow(target)) scope.launch { state.snackbar.showSnackbar(missingFormat.format(target)) }
             },
+            onOpen = state::open,
             snackbar = state.snackbar,
             actions = { if (note != null) PinButton(pins, note.path) },
             modifier = modifier,

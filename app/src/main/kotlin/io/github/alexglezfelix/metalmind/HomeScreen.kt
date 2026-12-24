@@ -196,6 +196,7 @@ private fun VaultBrowser(
                         scope.launch { snackbar.showSnackbar(missingFormat.format(target)) }
                     }
                 },
+                onOpen = { stack = stack.open(Place.Note(it)) },
                 modifier = modifier,
             )
         }
@@ -341,6 +342,7 @@ private fun BrowsedNote(
     onBack: () -> Unit,
     onTag: (String) -> Unit,
     onLink: (String) -> Unit,
+    onOpen: (String) -> Unit,
     modifier: Modifier,
 ) {
     val index = vault.index
@@ -356,6 +358,7 @@ private fun BrowsedNote(
         onBack = onBack,
         onTag = onTag,
         onLink = onLink,
+        onOpen = onOpen,
         snackbar = snackbar,
         actions = { if (note != null) PinButton(pins, note.path) },
         modifier = modifier,
