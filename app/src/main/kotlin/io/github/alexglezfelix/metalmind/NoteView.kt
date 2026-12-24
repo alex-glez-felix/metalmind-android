@@ -124,7 +124,7 @@ fun NoteScreen(
     val append = rememberAppendState(uri)
     var explaining by rememberSaveable { mutableStateOf(false) }
     val tasks = remember(note?.id) { TaskToggles(document?.source.orEmpty()) }
-    remember(tasks, document) { document?.let { tasks.read(it.source) } }
+    remember(tasks, document) { document?.source?.also(tasks::read) }
     if (explaining) {
         EditingOffDialog(
             onSettings = {
