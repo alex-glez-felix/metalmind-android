@@ -225,10 +225,18 @@ class EditorSession(private val editing: NoteEditing, draft: NoteDraft, unsaved:
                     editing.discard(note, draft.version)
                     return@withContext null
                 }
-                editing.save(draft, answers).also { if (it !is EditorResult.Saved) left = editing.draft(note) }
+                val result = editing.save(draft, answers)
+                // Un borrador de antes no es lo que está en la pantalla: solo vale el que dejó este guardado.
+                val kept = when (result) {
+                    is EditorResult.NotSaved -> result.kept
+                    is EditorResult.Conflict -> result.kept
+                    is EditorResult.Saved -> false
+                    EditorResult.Gone, is EditorResult.NotEditable -> true
+                }
+                if (kept) left = editing.draft(note)
+                result
             } catch (e: IOException) {
-                left = editing.draft(note)
-                EditorResult.NotSaved(e.message, kept = left != null)
+                EditorResult.NotSaved(e.message, kept = false)
             } finally {
                 Editing.refreshUnsaved()
             }
@@ -238,7 +246,7 @@ class EditorSession(private val editing: NoteEditing, draft: NoteDraft, unsaved:
         val more = field.text.let { it != text && it != left?.text }
         if (result is EditorResult.Saved && !more) {
             // Con lo que llegó de otro equipo, si algo llegó.
-            from = From(result.note, ask = false, version = 0)
+            from = From(result.note, ask = false, version = NoteDraft.newVersion())
             if (from.text != text) field.replaceAll(from.text)
             safe = from.text
         } else if (result is EditorResult.Saved) {
