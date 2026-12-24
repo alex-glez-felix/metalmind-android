@@ -17,7 +17,6 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import androidx.annotation.RequiresApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -185,7 +184,7 @@ fun EditorField(state: EditorState, onSave: () -> Unit, modifier: Modifier = Mod
             field.setHintTextColor(accent.toArgb())
             field.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.fontSize.value)
             field.setLineSpacing(0f, 1.2f)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) field.tintHandles(accent.toArgb())
+            field.tintHandles(accent.toArgb())
             val side = (reading.padding.value * field.resources.displayMetrics.density).toInt()
             if (field.paddingLeft != side) field.setPadding(side, side / 2, side, side / 2)
         },
@@ -220,7 +219,6 @@ internal class NoteEditText(context: Context, private val state: EditorState) : 
         addTextChangedListener(Enter())
     }
 
-    @RequiresApi(Build.VERSION_CODES.Q)
     fun tintHandles(color: Int) {
         val cursor = GradientDrawable().apply {
             setColor(color)
