@@ -1,0 +1,193 @@
+package io.github.alexglezfelix.metalmind
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.alexglezfelix.metalmind.core.Folder
+import io.github.alexglezfelix.metalmind.core.FolderRow
+import io.github.alexglezfelix.metalmind.core.FolderTree
+import io.github.alexglezfelix.metalmind.core.NoteSource
+import io.github.alexglezfelix.metalmind.core.Place
+import io.github.alexglezfelix.metalmind.core.TagSuggestion
+import io.github.alexglezfelix.metalmind.core.VaultIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Lo que cuenta el panel, sacado del índice de una vez. */
+private class DrawerCounts(val folders: Folder, val tags: List<TagSuggestion>, val inbox: Int)
+
+/** Sangría por nivel de carpeta. */
+private val INDENT = 16.dp
+
+/** El panel lateral: a dónde se puede ir en el vault. */
+@Composable
+fun HomeDrawer(
+    folderName: String,
+    index: VaultIndex?,
+    current: Place,
+    onHome: () -> Unit,
+    onSource: (NoteSource) -> Unit,
+    onSettings: () -> Unit,
+) {
+    val counts by produceState<DrawerCounts?>(null, index) {
+        if (index != null) {
+            value = withContext(Dispatchers.Default) { DrawerCounts(index.folders(), index.tags(), index.inboxCount) }
+        }
+    }
+    var open by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val source = (current as? Place.Notes)?.source
+    val shown = counts
+    val folders = remember(shown, open) { shown?.let { FolderTree.rows(it.folders, open.toSet()) }.orEmpty() }
+
+    ModalDrawerSheet {
+        Text(
+            folderName,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+        )
+        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
+            item {
+                DrawerItem(stringResource(R.string.home), null, selected = current == Place.Home, onClick = onHome) {
+                    Icon(Icons.Filled.Home, contentDescription = null)
+                }
+            }
+            item {
+                DrawerItem(
+                    stringResource(R.string.inbox),
+                    shown?.inbox,
+                    selected = source == NoteSource.Inbox,
+                    onClick = { onSource(NoteSource.Inbox) },
+                ) { Icon(painterResource(R.drawable.ic_inbox), contentDescription = null) }
+            }
+            item {
+                val all = NoteSource.InFolder("")
+                DrawerItem(
+                    stringResource(R.string.all_notes),
+                    shown?.folders?.notes,
+                    selected = source == all,
+                    onClick = { onSource(all) },
+                ) { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) }
+            }
+            if (folders.isNotEmpty()) item { SectionTitle(stringResource(R.string.folders)) }
+            items(folders, key = { "carpeta:${it.folder.path}" }) { row ->
+                val target = NoteSource.InFolder(row.folder.path)
+                FolderItem(
+                    row,
+                    selected = source == target,
+                    onClick = { onSource(target) },
+                    onToggle = { open = if (row.open == true) open - row.folder.path else open + row.folder.path },
+                )
+            }
+            val tags = shown?.tags.orEmpty()
+            if (tags.isNotEmpty()) item { SectionTitle(stringResource(R.string.tags)) }
+            items(tags, key = { "tag:${it.name}" }) { tag ->
+                val target = NoteSource.Tagged(tag.name)
+                DrawerItem(tag.name, tag.notes, selected = source == target, onClick = { onSource(target) }) {
+                    Text("#", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+        HorizontalDivider()
+        DrawerItem(stringResource(R.string.settings), null, selected = false, onClick = onSettings) {
+            Icon(Icons.Filled.Settings, contentDescription = null)
+        }
+    }
+}
+
+@Composable
+private fun FolderItem(row: FolderRow, selected: Boolean, onClick: () -> Unit, onToggle: () -> Unit) {
+    DrawerItem(
+        row.folder.name,
+        row.folder.notes,
+        selected = selected,
+        onClick = onClick,
+        modifier = Modifier.padding(start = INDENT * row.depth),
+    ) {
+        val open = row.open ?: return@DrawerItem
+        IconButton(onClick = onToggle) {
+            Icon(
+                if (open) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = stringResource(if (open) R.string.close_folder else R.string.open_folder, row.folder.name),
+            )
+        }
+    }
+}
+
+/** Una fila del panel: lo que va en [leading] ocupa siempre lo mismo, para que los nombres queden alineados. */
+@Composable
+private fun DrawerItem(
+    label: String,
+    count: Int?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leading: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .padding(horizontal = 8.dp)
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .background(if (selected) colors.secondaryContainer else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(end = 16.dp),
+    ) {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { leading() }
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (count != null) {
+            Text(
+                count.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(start = 12.dp),
+            )
+        }
+    }
+}

@@ -3,8 +3,9 @@ package io.github.alexglezfelix.metalmind
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import io.github.alexglezfelix.metalmind.core.StartScreen
 
-/** La carpeta del vault elegida, con su permiso persistente. */
+/** La carpeta del vault elegida, con su permiso persistente, y qué se ve al abrir la app. */
 class VaultSettings(private val context: Context) {
     private val prefs = context.getSharedPreferences("vault", Context.MODE_PRIVATE)
 
@@ -17,6 +18,13 @@ class VaultSettings(private val context: Context) {
             }
             return uri.takeIf { granted }
         }
+
+    /** Si se eligió una carpeta y ya no hay permiso para usarla. */
+    val folderLost: Boolean get() = prefs.contains(KEY_TREE) && folder == null
+
+    var start: StartScreen
+        get() = StartScreen.of(prefs.getString(KEY_START, null))
+        set(screen) = prefs.edit().putString(KEY_START, screen.key).apply()
 
     fun choose(tree: Uri) {
         val resolver = context.contentResolver
@@ -38,6 +46,7 @@ class VaultSettings(private val context: Context) {
 
     private companion object {
         const val KEY_TREE = "tree"
+        const val KEY_START = "al_abrir"
         const val FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }
