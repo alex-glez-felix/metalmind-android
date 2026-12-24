@@ -289,12 +289,13 @@ fun SearchPane(
 
 /** La nota abierta, con sus `#tag` y `[[links]]` llevando a la búsqueda. */
 @Composable
-fun OpenNote(state: SearchState, pins: PinnedNotes, modifier: Modifier = Modifier) {
+fun OpenNote(state: SearchState, tree: Uri, pins: PinnedNotes, modifier: Modifier = Modifier) {
     val id = state.openNote ?: return
     val note = state.index?.note(id)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val missingFormat = stringResource(R.string.link_missing)
+    EditorNotices(tree, state.snackbar, onChanged = state::refresh, onOpen = { if (it != state.openNote) state.open(it) })
     // Otra nota, desde arriba; al volver con Atrás, cada una donde iba.
     val scrolls = rememberSaveableStateHolder()
     val depth = state.opened.size
