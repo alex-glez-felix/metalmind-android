@@ -26,7 +26,7 @@ Tampoco: renombrar, mover, borrar ni fusionar. Cambian links en otras notas y so
 
 - **No se puede reemplazar un archivo con un rename.** `renameDocument` del almacenamiento del teléfono busca un nombre libre antes de renombrar: el resultado sería `nota (1).md` ([código][fsp-rename], [nombre único][fu-unique]; igual en las ramas de Android 10, 14, 15 y 16). El [proveedor de Termux][termux] ni siquiera implementa renombrar. Borrar y renombrar deja un rato sin nota.
 - **`"w"` puede truncar o no**, según el proveedor ([documentación][cr-w]). `"wt"` vacía el archivo al abrirlo ([modos][pfd-mode]): si la app muere ahí, la nota queda vacía.
-- **`"rw"` no vacía**, y según la documentación implica [un archivo normal en disco][dp-rw] en el que se puede mover la posición. Ojo: también [crea el archivo][fu-mode] si no existe, así que primero hay que comprobar que la nota sigue ahí.
+- **`"rw"` no vacía**, y según la documentación implica [un archivo normal en disco][dp-rw] en el que se puede mover la posición. En el código, ese modo [crea el archivo][fu-mode] si no existe, pero en el almacenamiento del teléfono no llega a hacerlo: con la URI de la carpeta elegida, consultar, leer o abrir una nota borrada da `IllegalArgumentException`. Otro proveedor podría crearla vacía, así que se comprueba antes de abrir.
 - No encontré en SAF un candado ni un "escribe solo si no cambió". Siempre queda una ventana, aunque sea de milisegundos.
 
 ### La receta
@@ -49,7 +49,7 @@ Tampoco: renombrar, mover, borrar ni fusionar. Cambian links en otras notas y so
 | **Las dos copias cambiaron sin conexión** | Conserva el nombre la de [fecha de modificación más reciente][st-wins]; la otra pasa a [`nota.sync-conflict-…md`][st-conflict], que se sincroniza como una nota más |
 | **git** | `git pull` y `git merge` [se detienen][git-merge] si van a tocar un archivo con cambios sin commit. Al actualizar, git [borra y crea el archivo][git-entry]: mismo caso que Syncthing. Un merge con conflicto deja marcas `<<<<<<<` en la nota |
 
-Lo del descriptor lo comprobé en Linux con un script (abrir, reemplazar con rename, escribir). **Falta comprobarlo en Android**, donde el almacenamiento compartido pasa por otra capa: es parte de la PR 2.
+**Comprobado en emuladores con Android 10, 14 y 16** (24-dic-2026), en el almacenamiento compartido y con el shell haciendo de Syncthing: reemplazar la nota con un rename en cinco puntos de la escritura no pierde lo remoto y se detecta; `renameDocument` no reemplaza; una nota borrada no reaparece; y si la app muere a media escritura, la nota se completa al recuperar. No se probó con Syncthing de verdad, en un teléfono, ni con el proveedor de Termux.
 
 La red de seguridad de Syncthing es su [versionado][st-ver]: viene apagado, se activa por equipo y guarda la versión anterior solo de lo que llega **de otros** equipos.
 
@@ -97,9 +97,9 @@ Cada PR se puede fusionar sola. La app no modifica ninguna nota hasta la 4.
 | PR | Contenido | Hecho cuando |
 | --- | --- | --- |
 | **1. `core`: aplicar una edición** | Función pura: bytes y edición → bytes nuevos, o "ya no coincide" | Tests JVM: BOM, `\r\n`, sin salto final, acentos en NFD, UTF-8 inválido, renglón repetido y archivo vacío. Fuera de lo editado, los bytes son idénticos |
-| **2. Escribir con la receta** | Escritura SAF, anotación y recuperación al abrir. Sin interfaz | Tests JVM que cortan en cada paso: la nota queda como antes, como después o recuperable. En emulador: reemplazar con rename a media escritura no pierde lo remoto y se detecta; una nota borrada no reaparece vacía |
+| **2. Escribir con la receta** | Escritura SAF, anotación y recuperación, sin conectar a la app. Sin interfaz | Tests JVM que cortan en cada paso: la nota queda como antes, como después o recuperable. En emulador: reemplazar con rename a media escritura no pierde lo remoto y se detecta; una nota borrada no reaparece vacía |
 | **3. Avisar de las copias** | Las `.sync-conflict-` llevan una marca en las listas, y la nota original enlaza a su copia. Solo lectura | Tests del nombre (con puntos, en subcarpeta, original ausente). No borra ni mezcla nada |
-| **4. Agregar al final** | Botón en la nota, ajuste *Permitir modificar notas* (apagado) y README al día | Funciona aunque la nota cambie mientras se escribe. Lo escrito sobrevive a matar la app. Avisa si la nota termina en un bloque de código sin cerrar. Con el ajuste apagado, los archivos quedan idénticos |
+| **4. Agregar al final** | Botón en la nota, ajuste *Permitir modificar notas* (apagado), recuperación al abrir la app y README al día | Funciona aunque la nota cambie mientras se escribe. Lo escrito sobrevive a matar la app. Avisa si la nota termina en un bloque de código sin cerrar. Con el ajuste apagado, los archivos quedan idénticos |
 | **5. Marcar casillas** | `☐`/`☑` tocables. `NoteMarkdown` tiene que decir de qué byte sale cada una; hoy no lo guarda | Cambia un solo byte. Tests con listas anidadas, citas, casillas iguales y dentro de código. Si la nota cambió, no marca y recarga |
 | **6. Corregir un renglón** | Pulsación larga → *Corregir renglón*, con el markdown a la vista | Si el renglón cambió, no guarda, muestra el actual y conserva lo escrito, que se puede copiar o guardar como nota nueva |
 
@@ -112,6 +112,11 @@ De Alex, 24-dic-2026:
 1. **La app puede modificar una nota, pero solo cuando él lo pide.** El ajuste *Permitir modificar notas* empieza apagado. Reemplaza a "nunca modifica una nota" desde la PR 4; hasta entonces la garantía sigue igual.
 2. **Un renglón a la vez.** Sin editor de texto completo.
 3. **Lo que se agrega va tal cual**, sin fecha ni hora.
+
+Al implementar las PRs 1 y 2:
+
+4. **Corregir un renglón o marcar una casilla exige que toda la nota siga igual**, no solo ese renglón. Con dos casillas idénticas y renglones nuevos arriba, el mismo número puede ser la otra. *Agregar al final* no lo exige.
+5. **La recuperación se conecta en la PR 4**, no al abrir la app desde la 2. Puede escribir en una nota, y lo que responde (repetir, olvidar, "la nota cambió") necesita pantalla.
 
 **Pendiente antes de la PR 4:** el versionado de Syncthing. No se sabe cómo está configurado en la computadora ni en el teléfono. La recomendación es activarlo en los dos: si no se usa git, es la única red que no depende de Metalmind.
 
