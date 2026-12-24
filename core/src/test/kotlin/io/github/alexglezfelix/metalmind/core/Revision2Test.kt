@@ -9,11 +9,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Segunda revisión independiente del editor. Cada prueba dice lo que debería pasar.
+/** Segunda y tercera revisión independiente del editor. Cada prueba dice lo que debería pasar.
  *
- * Faltan «azar 2» y «azar 3», con fallos de disco: su [Screen] cambia lo que se está escribiendo por un borrador
- * de antes cuando este guardado no dejó ninguno, y la app ya no. Los fallos encadenados están en [NoteWriterTest],
- * [NoteOwnerTest]. */
+ * Con -Pazar=largo, «azar 2» falla a propósito: con fallos de disco encadenados, 46 de 3 000 000 historias repiten
+ * un renglón, sin perder ninguno (#52). */
 class Revision2Test {
     /** Lo que guarda la app, en memoria y cortable en cada paso, como el disco. Sobrevive a que muera el proceso. */
     private class Phone(val disk: Disk) {
@@ -281,16 +280,28 @@ class Revision2Test {
         fun save(answers: Rewrite.Answers? = null): EditorResult? {
             if (!dirty) return null
             var left: NoteDraft? = null
+            // Como EditorSession.save en 8f02e13: solo vale el borrador que dejó este guardado.
             val result = try {
-                if (unchanged()) { app.editing.discard(note, from.version); null } else app.editing.save(draft(), answers).also { if (it !is EditorResult.Saved) left = app.editing.draft(note) }
+                if (unchanged()) {
+                    app.editing.discard(note, from.version)
+                    null
+                } else {
+                    app.editing.save(draft(), answers).also {
+                        val kept = when (it) {
+                            is EditorResult.NotSaved -> it.kept
+                            is EditorResult.Conflict -> it.kept
+                            is EditorResult.Saved -> false
+                            EditorResult.Gone, is EditorResult.NotEditable -> true
+                        }
+                        if (kept) left = app.editing.draft(note)
+                    }
+                }
             } catch (e: IOException) {
-                left = app.editing.draft(note)
-                EditorResult.NotSaved(e.message, left != null)
+                EditorResult.NotSaved(e.message, false)
             }
-            // Lo que pasa si lo que quedó es un borrador de antes está en Revision2SessionTest: aquí no se repite.
-            left?.takeIf { it.version != from.version || it.text == text }?.let(::read)
+            left?.let(::read)
             if (result is EditorResult.Saved) {
-                from(NoteDraft(note, result.note, "", 0))
+                from(NoteDraft(note, result.note, "", 0, version = NoteDraft.newVersion()))
                 text = fromText
                 safe = fromText
             }
@@ -512,16 +523,83 @@ class Revision2Test {
 
     private fun stories(from: Int, count: Int, toggles: Boolean, faults: Boolean) {
         val wrong = ArrayList<String>()
-        for (seed in from until from + count) run(Story(seed, toggles, faults))?.let { wrong += it.replace("\r", "␍") }
+        for (seed in from until from + cases(count)) run(Story(seed, toggles, faults))?.let { wrong += it.replace("\r", "␍") }
         fun loses(s: String) = Regex(", 0\\)").containsMatchIn(s.substringBefore(" fin <"))
-        println("AZAR $count historias, ${wrong.size} mal: ${wrong.count(::loses)} pierden, ${wrong.count { !loses(it) }} repiten o dejan algo; pierden sin que la nota se rompiera: ${wrong.count { loses(it) && " ROTA" !in it.substringBefore(":") }}")
+        println("AZAR ${cases(count)} historias, ${wrong.size} mal: ${wrong.count(::loses)} pierden, ${wrong.count { !loses(it) }} repiten o dejan algo; pierden sin que la nota se rompiera: ${wrong.count { loses(it) && " ROTA" !in it.substringBefore(":") }}")
         for (s in wrong.filter(::loses).sortedBy { if (" ROTA" in it.substringBefore(":")) 1 else 0 }.take(200).sortedBy { it.length }.take(4)) println("PIERDE " + s.replace("   \n", "\u0001").replace("\n", "⏎").replace("\u0001", " ; "))
         for (s in wrong.filter { !loses(it) }.sortedBy { it.length }.take(3)) println("REPITE " + s.replace("   \n", "\u0001").replace("\n", "⏎").replace("\u0001", " ; "))
-        assertEquals(emptyList(), wrong.sortedBy { it.length }.take(3), "${wrong.size} de $count")
+        assertEquals(emptyList(), wrong.sortedBy { it.length }.take(3), "${wrong.size} de ${cases(count)}")
     }
 
     @Test
     fun `azar 1 cierres, otro equipo, mezclas, Separar, agregar y cambio de carpeta`() = stories(10_000_000, 1_500_000, toggles = false, faults = false)
+
+    @Test
+    fun `azar 2 lo mismo con fallos de disco`() = stories(50_000_000, 3_000_000, toggles = false, faults = true)
+
+    @Test
+    fun `azar 3 lo mismo con casillas`() = stories(60_000_000, 3_000_000, toggles = true, faults = true)
+
+    @Test
+    fun `N1 una nota que otro equipo cambió no se toma por una a medias`() {
+        // Dos casillas marcadas en el editor; la app muere tras escribir, y en la computadora se desmarca la primera.
+        val before = "- [ ] a\n- [ ] b\n"
+        val after = "- [x] a\n- [x] b\n"
+        val phone = phone(before)
+        phone.draftFiles[NOTE] = draft(before, after)
+        phone.edits[NOTE] = PendingEdit(NOTE, after, before.toByteArray(), after.toByteArray(), PendingEdit.Kind.Rewrite)
+        phone.disk.text = "- [ ] a\n- [x] b\n"
+        phone.App().editing.recover { true }
+        assertEquals("- [ ] a\n- [x] b\n", phone.disk.text)
+    }
+
+    @Test
+    fun `N2 tras un cierre, un renglón viejo que quitó otro equipo no vuelve`() {
+        val before = "a\nviejo\nb\n"
+        val after = "a\nviejo\nb\nmio\n"
+        val phone = phone(before)
+        phone.draftFiles[NOTE] = draft(before, after)
+        phone.edits[NOTE] = PendingEdit(NOTE, after, before.toByteArray(), after.toByteArray(), PendingEdit.Kind.Rewrite)
+        phone.disk.text = "a\nb\nmio\n"
+        val app = phone.App()
+        app.editing.recover { true }
+        val open = open(app)
+        val result = if (open.unsaved) app.editing.save(open.draft) else null
+        val asked = (result as? EditorResult.Conflict)?.merged?.conflicts
+        if (result is EditorResult.Conflict) app.editing.save(app.editing.draft(NOTE)!!, Rewrite.Answers(NoteVersion.of(result.theirs), result.merged.conflicts.map { MergeChoice.Both }))
+        assertEquals("a\nb\nmio\n", phone.disk.text, "preguntó: $asked")
+    }
+
+    @Test
+    fun `N5 morir al separar y elegir otra carpeta no pierde lo mío`() {
+        // Sin fallos de disco. La mezcla está en la nota; «Separar» deja el borrador, se anota, y la app muere en cada paso.
+        val lost = ArrayList<String>()
+        for (die in 0..60) {
+            val phone = phone("a\nb\nc\nd\n")
+            val app = phone.App()
+            val typed = "a\nb\nc\nd\nmio\n"
+            phone.disk.text = "X\na\nb\nc\nd\n"
+            val joined = assertNotNull(assertIs<EditorResult.Saved>(app.editing.save(draft("a\nb\nc\nd\n", typed))).joined)
+            phone.disk.steps = 0
+            phone.disk.before = { if (it == die) throw Killed() }
+            val died = runCatching { app.editing.undo(joined) }.exceptionOrNull() is Killed
+            phone.disk.before = {}
+            if (!died) break
+            // Se perdió el acceso a la carpeta: se elige otra vez, y la misma nota tiene otra dirección.
+            phone.disk.names[OTHER] = phone.disk.names[NOTE]!!
+            val later = phone.App()
+            later.editing.move(NOTE, OTHER)
+            later.editing.recover { true }
+            val open = later.editing.open(OTHER) as NoteEditing.Opened.Draft
+            if (open.unsaved) {
+                val result = later.editing.save(open.draft)
+                if (result is EditorResult.Conflict) later.editing.save(later.editing.draft(OTHER)!!, Rewrite.Answers(NoteVersion.of(result.theirs), result.merged.conflicts.map { MergeChoice.Both }))
+            }
+            val end = String(phone.disk.names[OTHER]!!.bytes)
+            if ("mio" !in end) lost += "muere en $die: <$end>"
+        }
+        assertEquals(emptyList(), lost)
+    }
 
     @Test
     fun `azar 4 casillas, sin fallos de disco`() = stories(40_000_000, 1_500_000, toggles = true, faults = false)
@@ -532,7 +610,7 @@ class Revision2Test {
     fun `mezclas al azar, renglones únicos`() {
         val random = Random(5)
         val wrong = ArrayList<String>()
-        repeat(3_000_000) {
+        repeat(cases(3_000_000)) {
             var n = 0
             val eols = if (random.nextInt(5) == 0) listOf("\n", "\r\n") else listOf(listOf("\n", "\r\n").random(random))
             val base = List(random.nextInt(0, 8)) { "b${n++}" + eols.random(random) }.joinToString("").let { if (random.nextBoolean()) it.trimEnd('\n', '\r') else it }
@@ -572,7 +650,7 @@ class Revision2Test {
     fun `mezclas al azar, renglones repetidos`() {
         val random = Random(6)
         val wrong = ArrayList<String>()
-        repeat(3_000_000) {
+        repeat(cases(3_000_000)) {
             val alphabet = listOf("", "a", "b", "- pan", "---")
             fun text(from: List<String>, who: String) = from.flatMap { l ->
                 when (random.nextInt(8)) { 0 -> listOf(alphabet.random(random), l); 1 -> emptyList(); 2 -> listOf("$who${random.nextInt(1000)}"); else -> listOf(l) }
@@ -597,7 +675,7 @@ class Revision2Test {
     fun `frontmatter al azar con Las dos, ni claves repetidas ni nada perdido`() {
         val random = Random(8)
         val wrong = ArrayList<String>()
-        repeat(200_000) {
+        repeat(cases(200_000)) {
             var n = 0
             val keys = listOf("tags", "title", "fecha", "alias")
             fun value(k: String) = when (random.nextInt(3)) { 0 -> listOf("$k: v${n++}"); 1 -> listOf("$k:", "  - v${n++}", "  - v${n++}"); else -> listOf("$k: [v${n++}]") }
@@ -652,7 +730,7 @@ class Revision2Test {
         val changes = listOf(PageChange.Color(TagColor.Named("azul")), PageChange.Color(null), PageChange.Icon(TagIcon.Emoji("🦀")), PageChange.Aliases(listOf("uno", "dos")), PageChange.Aliases(emptyList()), PageChange.Parents(listOf("z")))
         val wrong = ArrayList<String>()
         var done = 0
-        repeat(300_000) {
+        repeat(cases(300_000)) {
             val eol = if (random.nextInt(3) == 0) "\r\n" else "\n"
             // Cada pedazo, con la clave de la que es.
             val parts = ArrayList<Pair<String?, String>>()
@@ -676,7 +754,7 @@ class Revision2Test {
             val middle = if (after.startsWith(before) && after.endsWith(rest) && after.length >= before.length + rest.length) after.substring(before.length, after.length - rest.length) else null
             if (middle == null || middle.count { it == '\n' } > 1 || (middle.isNotEmpty() && !middle.endsWith(eol))) if (wrong.size < 50) wrong += "$change <$page> -> <$after>".replace("\r", "␍")
         }
-        assertTrue(done > 100_000, "$done")
+        assertTrue(done > cases(100_000), "$done")
         assertEquals(emptyList(), wrong.sortedBy { it.length }.take(4), "${wrong.size}+")
     }
 
@@ -697,7 +775,7 @@ class Revision2Test {
         val wrong = ArrayList<String>()
         var tapped = 0
         var refused = 0
-        repeat(600_000) {
+        repeat(cases(600_000)) {
             val note = buildString { repeat(random.nextInt(1, 22)) { append(pieces.random(random)) } }
             for ((n, box) in boxes(note).withIndex()) {
                 tapped++
@@ -734,6 +812,9 @@ class Revision2Test {
     }
 
     private companion object {
+        /** Los casos de cada prueba al azar: todos con -Pazar=largo; en CI, uno de cada cien. */
+        fun cases(all: Int) = if (System.getProperty("azar") == "largo") all else all / 100
+
         var TRACE = false
         val EXTRA = System.getenv("SEMILLAS").orEmpty().split(',').filter { it.isNotEmpty() }.map { Triple(it.toInt(), it.toInt() >= 30_000_000, it.toInt() >= 20_000_000) }
         const val OTHER = "otra carpeta/nota"
