@@ -299,6 +299,7 @@ class NoteWriterTest {
         }
         // Un renglón partido, uno repetido o uno que falta no los deja nadie más.
         assertEquals(Recovery.Saved to "UNO\nDOS\n", left("uno\ndos\n", "UNO\nDOS\n", "UNo\ndos\n"))
+        assertEquals(Recovery.Saved to "a\r\nb\r\n\r\nc", left("a\r\n", "a\r\nb\r\n\r\nc", "a\r\nb\r\n\r"))
         assertTrue(!NoteWriter.isWhole("a\na\n".toByteArray(), "a\nb\n".toByteArray(), "b\na\n".toByteArray()))
     }
 

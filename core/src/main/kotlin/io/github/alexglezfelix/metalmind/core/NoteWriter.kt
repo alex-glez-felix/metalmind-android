@@ -343,6 +343,8 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
 
         /** Si cada renglón de [now] es uno de [before] o de [after], ni uno de más, y están los que tienen las dos. */
         internal fun isWhole(now: ByteArray, before: ByteArray, after: ByteArray): Boolean {
+            // Cortada entre el `\r` y el `\n`.
+            if (now.lastOrNull() == '\r'.code.toByte()) return false
             fun count(note: ByteArray) = String(note).split('\n').groupingBy { it }.eachCount()
             val old = count(before)
             val new = count(after)
