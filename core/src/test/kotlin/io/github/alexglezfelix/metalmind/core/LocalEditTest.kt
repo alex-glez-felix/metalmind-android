@@ -3,6 +3,7 @@ package io.github.alexglezfelix.metalmind.core
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Mirando solo unos renglones sale lo mismo que mirando la nota entera. */
 class LocalEditTest {
@@ -37,6 +38,23 @@ class LocalEditTest {
     @Test
     fun `Enter en una lista`() = everywhere { text, at, _ ->
         assertEquals(Formatting.newline(text, at), LocalEdits.newline(text, at)?.let { apply(text, it) }, "<$text> $at")
+    }
+
+    @Test
+    fun `Enter se distingue de pegar, también con la palabra que confirma el teclado`() {
+        fun typed(text: String, start: Int, count: Int, composing: Int) = LocalEdits.typedBreak(text, start, count, composing)
+        // Solo el salto.
+        assertTrue(typed("- pan\n", 5, 1, -1))
+        // La palabra a medias y el salto de una vez, igual, corregida, o contando solo lo que cambia.
+        assertTrue(typed("- leche\n", 2, 6, 2))
+        assertTrue(typed("- leche\nfin", 4, 4, 2))
+        // Pegado: sin palabra a medias, con varios renglones, o antes de ella.
+        assertTrue(!typed("- leche\n", 2, 6, -1))
+        assertTrue(!typed("- a\nb\n", 2, 4, 2))
+        assertTrue(!typed("- leche\n", 2, 6, 4))
+        // Nada que termine en un salto.
+        assertTrue(!typed("- leche", 2, 5, 2))
+        assertTrue(!typed("- leche\n", 7, 0, 2))
     }
 
     @Test
