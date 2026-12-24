@@ -67,7 +67,7 @@ fun OrphanDrafts(tree: Uri, vault: VaultState, snackbar: SnackbarHostState) {
     val failed = stringResource(R.string.error_write)
     val notForgotten = stringResource(R.string.editor_discard_failed)
     AlertDialog(
-        onDismissRequest = ::leave,
+        onDismissRequest = { leave() },
         title = { Text(stringResource(if (other) R.string.orphan_other_title else R.string.orphan_title)) },
         text = {
             Column {
