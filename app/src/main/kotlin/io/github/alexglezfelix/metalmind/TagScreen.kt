@@ -182,7 +182,8 @@ fun TagScreen(
     fun leave() {
         if (changes.isEmpty()) onClose(null) else leaving = true
     }
-    BackHandler(onBack = ::leave)
+    // `{ leave() }` y no `::leave`: Compose da por iguales dos `::leave`, y Atrás no vería los cambios.
+    BackHandler(onBack = { leave() })
     if (leaving) {
         AlertDialog(
             onDismissRequest = { leaving = false },
@@ -199,7 +200,7 @@ fun TagScreen(
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = ::leave) {
+                    IconButton(onClick = { leave() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
@@ -210,7 +211,7 @@ fun TagScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = ::save, enabled = !saving && details.editable && (creating || changes.isNotEmpty())) {
+                    IconButton(onClick = { save() }, enabled = !saving && details.editable && (creating || changes.isNotEmpty())) {
                         Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.save))
                     }
                 },
