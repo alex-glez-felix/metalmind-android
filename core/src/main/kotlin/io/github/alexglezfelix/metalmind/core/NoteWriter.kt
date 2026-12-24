@@ -99,9 +99,14 @@ enum class Recovery {
  * Usa el disco: fuera del hilo principal.
  */
 class NoteWriter(private val files: NoteFiles, private val journal: EditJournal) {
-    /** @throws IOException si no se pudo ni empezar; la nota no se tocó. */
+    /**
+     * [onSaved] corre con la edición ya comprobada en la nota y todavía
+     * anotada: si la app muere ahí, al recuperar vuelve a correr.
+     *
+     * @throws IOException si no se pudo ni empezar; la nota no se tocó.
+     */
     @Synchronized
-    fun save(note: String, edit: NoteEdit): SaveResult {
+    fun save(note: String, edit: NoteEdit, onSaved: () -> Unit = {}): SaveResult {
         journal.get(note)?.let { if (recover(it) != Recovery.Saved) return SaveResult.Unresolved(it) }
         // Agregar vale en cualquier versión: si cambió justo ahora, se intenta sobre la nueva.
         repeat(ATTEMPTS) {
@@ -118,6 +123,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
                 when (overwrite(note, before, after)) {
                     Overwrite.Written -> {
                         if (files.read(note)?.contentEquals(after) != true) return SaveResult.Unfinished(pending, null)
+                        onSaved()
                         journal.remove(note)
                         return SaveResult.Saved
                     }
@@ -144,16 +150,19 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
      * mezcla exacta de lo de antes y lo de después, que es como la deja la app
      * si muere a la mitad: entonces la completa.
      *
+     * [onSaved], como en [save], si la nota tiene la edición.
+     *
      * @throws IOException si no se pudo leer o completar; sigue anotada.
      */
     @Synchronized
-    fun recover(edit: PendingEdit): Recovery {
+    fun recover(edit: PendingEdit, onSaved: () -> Unit = {}): Recovery {
         val now = files.read(edit.note)
         if (now != null && isPartial(now, edit.before, edit.after)) overwrite(edit.note, now, edit.after)
         val result = files.read(edit.note)
         return when {
             result == null -> Recovery.Gone
             result.contentEquals(edit.after) -> {
+                onSaved()
                 journal.remove(edit.note)
                 Recovery.Saved
             }

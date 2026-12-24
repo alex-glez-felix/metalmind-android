@@ -17,7 +17,7 @@ import java.io.IOException
 /**
  * Las notas del vault para [io.github.alexglezfelix.metalmind.core.NoteWriter],
  * por su URI. Es lo único de la app que puede escribir en una nota que ya
- * existe, y todavía nada lo usa: ver docs/edicion.md.
+ * existe: ver [Appending] y docs/edicion.md.
  */
 class SafNoteFiles(private val resolver: ContentResolver) : NoteFiles {
     override fun read(note: String): ByteArray? = access {

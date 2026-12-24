@@ -1,0 +1,315 @@
+package io.github.alexglezfelix.metalmind
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import io.github.alexglezfelix.metalmind.core.AppendDrafts
+import io.github.alexglezfelix.metalmind.core.AppendResult
+import io.github.alexglezfelix.metalmind.core.EditResult
+import io.github.alexglezfelix.metalmind.core.FileEditJournal
+import io.github.alexglezfelix.metalmind.core.IndexedNote
+import io.github.alexglezfelix.metalmind.core.Interrupted
+import io.github.alexglezfelix.metalmind.core.NoteAppender
+import io.github.alexglezfelix.metalmind.core.NoteWriter
+import io.github.alexglezfelix.metalmind.core.VaultIndex
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Lo único de la app que cambia notas que ya existen; solo con [VaultSettings.editNotes]. Uno por proceso. */
+object Appending {
+    private var instance: NoteAppender? = null
+
+    @Synchronized
+    fun get(context: Context): NoteAppender = instance ?: run {
+        val app = context.applicationContext
+        // En los archivos de la app y no en su caché: el sistema la vacía cuando quiere.
+        NoteAppender(NoteWriter(SafNoteFiles(app.contentResolver), FileEditJournal(File(app.filesDir, "ediciones"))), drafts(app))
+            .also { instance = it }
+    }
+
+    fun drafts(context: Context): AppendDrafts = Drafts(context.applicationContext)
+
+    fun uri(tree: Uri, id: String): String = DocumentsContract.buildDocumentUriUsingTree(tree, id).toString()
+
+    /** El id de una nota de [tree], o `null` si [note] es de otra carpeta. */
+    fun id(tree: Uri, note: String): String? {
+        val uri = Uri.parse(note)
+        val same = uri.authority == tree.authority &&
+            DocumentsContract.getTreeDocumentId(uri) == DocumentsContract.getTreeDocumentId(tree)
+        return if (same) DocumentsContract.getDocumentId(uri) else null
+    }
+
+    private class Drafts(context: Context) : AppendDrafts {
+        private val prefs = context.getSharedPreferences("agregar", Context.MODE_PRIVATE)
+
+        override fun load(note: String): String = prefs.getString(note, null).orEmpty()
+
+        override fun save(note: String, text: String) {
+            if (text == load(note)) return
+            val change = prefs.edit().putString(note, text.ifEmpty { null })
+            // Con la nota ya escrita, que en disco no siga diciendo que falta.
+            if (text.isEmpty()) change.commit() else change.apply()
+        }
+    }
+}
+
+/** Lo que se está escribiendo para agregar a una nota. */
+@Stable
+class AppendState(val note: String, private val drafts: AppendDrafts) {
+    var field by mutableStateOf(drafts.load(note).let { TextFieldValue(it, TextRange(it.length)) })
+
+    /** Con algo a medias, abierto desde el principio: que se vea que falta guardarlo. */
+    var open by mutableStateOf(field.text.isNotBlank())
+
+    /** Si se abrió con el botón: a escribir enseguida. */
+    var asked by mutableStateOf(false)
+    var saving by mutableStateOf(false)
+
+    fun keep() {
+        // Mientras se guarda, el borrador es de quien guarda.
+        if (!saving) drafts.save(note, if (field.text.isBlank()) "" else field.text)
+    }
+
+    /** Lo que diga el borrador: al fallar puede tener también algo de antes. */
+    fun reload() {
+        val text = drafts.load(note)
+        if (text != field.text) field = TextFieldValue(text, TextRange(text.length))
+    }
+}
+
+/** `null` si no se permite modificar notas o no hay ninguna. */
+@OptIn(FlowPreview::class)
+@Composable
+fun rememberAppendState(note: IndexedNote?, tree: Uri): AppendState? {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(VaultSettings(context).editNotes) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { allowed = VaultSettings(context).editNotes }
+    val uri = note?.takeIf { allowed }?.let { Appending.uri(tree, it.id) } ?: return null
+    val state = remember(uri) { AppendState(uri, Appending.drafts(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { state.keep() }
+    LaunchedEffect(state) { snapshotFlow { state.field.text }.debounce(DRAFT_MS).collect { state.keep() } }
+    DisposableEffect(state) { onDispose { state.keep() } }
+    return state
+}
+
+/**
+ * El campo al pie de la nota: lo escrito va al final, tal cual. Atrás lo cierra
+ * y lo escrito queda de borrador en esa nota.
+ */
+@Composable
+fun AppendBar(state: AppendState, noteText: String, index: VaultIndex, snackbar: SnackbarHostState, onSaved: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(state.asked) {
+        if (!state.asked) return@LaunchedEffect
+        focus.requestFocus()
+        keyboard?.show()
+        state.asked = false
+    }
+    BackHandler {
+        state.keep()
+        state.open = false
+    }
+    val inside by produceState(false, noteText) { value = withContext(Dispatchers.Default) { NoteAppender.endsInside(noteText) } }
+
+    val saved = stringResource(R.string.append_saved)
+    val failed = stringResource(R.string.append_failed)
+    val failedBecause = stringResource(R.string.append_failed_because)
+    val check = stringResource(R.string.append_check)
+    val gone = stringResource(R.string.append_gone)
+    val tooBig = stringResource(R.string.append_too_big)
+    val notText = stringResource(R.string.append_not_text)
+
+    fun save() {
+        val text = state.field.text
+        if (state.saving || text.isBlank()) return
+        state.saving = true
+        scope.launch {
+            // Aunque se salga de la nota, lo empezado termina.
+            val result = withContext(NonCancellable + Dispatchers.IO) { Appending.get(context).append(state.note, text) }
+            if (result == AppendResult.Saved) {
+                // Lo escrito mientras se guardaba sigue ahí.
+                if (state.field.text == text) {
+                    state.field = TextFieldValue()
+                    state.open = false
+                }
+            } else if (state.field.text == text) {
+                state.reload()
+            }
+            state.saving = false
+            state.keep()
+            onSaved()
+            val message = when (result) {
+                AppendResult.Saved -> saved
+                is AppendResult.NotSaved -> result.cause?.let { failedBecause.format(it) } ?: failed
+                AppendResult.Check -> check
+                AppendResult.Gone -> gone
+                is AppendResult.NotEditable -> if (result.reason == EditResult.Reason.TooBig) tooBig else notText
+            }
+            snackbar.showSnackbar(message, duration = if (result == AppendResult.Saved) SnackbarDuration.Short else SnackbarDuration.Long)
+        }
+    }
+
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.imePadding()) {
+            if (inside) {
+                Text(
+                    stringResource(R.string.append_inside),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                )
+            }
+            TextField(
+                value = state.field,
+                onValueChange = { state.field = continueList(state.field, it) },
+                placeholder = { Text(stringResource(R.string.append_placeholder)) },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // Que se siga viendo el final de la nota.
+                    .heightIn(max = 200.dp)
+                    .focusRequester(focus)
+                    .onPreviewKeyEvent {
+                        if (it.type != KeyEventType.KeyDown || !it.isCtrlPressed) return@onPreviewKeyEvent false
+                        val format = Format.forShortcut(it)
+                        when {
+                            format != null -> state.field = format.apply(state.field)
+                            it.key == Key.Enter -> save()
+                            else -> return@onPreviewKeyEvent false
+                        }
+                        true
+                    },
+            )
+            CaptureToolbar(
+                suggestions = rememberCompletions(state.field, index) { state.field = it },
+                onFormat = { state.field = it.apply(state.field) },
+                onSave = if (state.field.text.isNotBlank()) ({ save() }) else null,
+            )
+        }
+    }
+}
+
+/**
+ * Lo que se estaba agregando cuando la app se cerró. Lo que quedó a medias se
+ * completa sin preguntar; de lo que no quedó, se pregunta qué hacer. Con el
+ * ajuste apagado no se toca nada: espera a que se encienda.
+ */
+@Composable
+fun InterruptedAppends(tree: Uri, allowed: Boolean, onChanged: () -> Unit, onOpen: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var left by remember(tree) { mutableStateOf(emptyList<Interrupted>()) }
+    LaunchedEffect(tree, allowed) {
+        left = if (!allowed) emptyList() else withContext(Dispatchers.IO) { Appending.get(context).interrupted { Appending.id(tree, it) != null } }
+        if (allowed) onChanged()
+    }
+    val lost = left.firstOrNull() ?: return
+    fun done(then: () -> Unit = {}, action: NoteAppender.() -> Unit) {
+        scope.launch {
+            withContext(NonCancellable + Dispatchers.IO) { Appending.get(context).action() }
+            left = left - lost
+            then()
+        }
+    }
+    val clipboard = LocalClipboardManager.current
+    val name = DocumentsContract.getDocumentId(Uri.parse(lost.note)).substringAfterLast('/').substringAfterLast(':').removeSuffix(".md")
+    AlertDialog(
+        // Solo con un botón: que no se pierda por un toque afuera.
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.append_lost_title)) },
+        text = {
+            Column {
+                Text(
+                    stringResource(
+                        when (lost.state) {
+                            Interrupted.State.NotApplied -> R.string.append_lost
+                            Interrupted.State.Changed -> R.string.append_lost_changed
+                            Interrupted.State.Gone -> R.string.append_lost_gone
+                        },
+                        name,
+                    ),
+                )
+                SelectionContainer(Modifier.padding(top = 12.dp).heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                    Text(lost.text, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        },
+        confirmButton = {
+            if (lost.state == Interrupted.State.Gone) {
+                TextButton(onClick = { clipboard.setText(AnnotatedString(lost.text)) }) { Text(stringResource(R.string.copy)) }
+            } else {
+                TextButton(onClick = { done(then = { Appending.id(tree, lost.note)?.let(onOpen) }) { release(lost) } }) {
+                    Text(stringResource(R.string.append_lost_open))
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = { done { forget(lost) } }) { Text(stringResource(R.string.append_lost_forget)) } },
+    )
+}
+
+private const val DRAFT_MS = 500L

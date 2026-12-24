@@ -38,6 +38,11 @@ class VaultSettings(private val context: Context) {
         get() = prefs.getString(KEY_TEMPLATES, null) ?: NoteTemplate.DEFAULT_FOLDER
         set(folder) = prefs.edit().putString(KEY_TEMPLATES, folder).apply()
 
+    /** Si la app puede cambiar notas que ya existen (docs/edicion.md). Apagado mientras no se pida. */
+    var editNotes: Boolean
+        get() = prefs.getBoolean(KEY_EDIT, false)
+        set(allowed) = prefs.edit().putBoolean(KEY_EDIT, allowed).apply()
+
     fun choose(tree: Uri) {
         val resolver = context.contentResolver
         resolver.takePersistableUriPermission(tree, FLAGS)
@@ -60,6 +65,7 @@ class VaultSettings(private val context: Context) {
         const val KEY_TREE = "tree"
         const val KEY_START = "al_abrir"
         const val KEY_TEMPLATES = "plantillas"
+        const val KEY_EDIT = "modificar_notas"
         const val KEY_CLOSED = "secciones_plegadas"
         const val FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }

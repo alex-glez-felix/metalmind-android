@@ -81,7 +81,7 @@ class SearchState(
     fieldState: MutableState<TextFieldValue>,
     selectedState: MutableState<String?>,
     openedState: MutableState<List<String>>,
-    internal val vault: VaultState = VaultState(),
+    internal val vault: VaultState,
 ) {
     /** `null` mientras se lee la caché; después, al día con el vault. */
     val index: VaultIndex? get() = vault.index

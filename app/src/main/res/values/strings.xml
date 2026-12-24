@@ -58,6 +58,7 @@
         <item quantity="other">y %1$d renglones más</item>
     </plurals>
     <string name="copy_code">Copiar el código</string>
+    <string name="copy">Copiar</string>
     <string name="copied">Copiado</string>
     <string name="image_missing">No está en el vault: %1$s</string>
     <string name="image_failed">No se pudo mostrar %1$s</string>
@@ -211,4 +212,24 @@
     <string name="create">Crear</string>
     <string name="cancel">Cancelar</string>
     <string name="close">Cerrar</string>
+    <!-- Agregar al final -->
+    <string name="append">Agregar al final</string>
+    <string name="append_placeholder">Agregar al final de la nota…</string>
+    <string name="append_inside">La nota termina en un bloque de código o un comentario sin cerrar: lo que agregues quedará dentro.</string>
+    <string name="append_saved">Agregado al final</string>
+    <string name="append_failed">No se agregó. Lo que escribiste sigue aquí: vuelve a intentarlo.</string>
+    <string name="append_failed_because">No se agregó: %1$s. Lo que escribiste sigue aquí.</string>
+    <string name="append_check">La nota cambió mientras se guardaba. Mira si ya tiene lo que escribiste antes de guardarlo otra vez.</string>
+    <string name="append_gone">La nota ya no está en el vault. Lo que escribiste sigue aquí.</string>
+    <string name="append_too_big">La nota pasa de 4 MB: no se puede modificar desde el teléfono.</string>
+    <string name="append_not_text">La nota tiene algo que no es texto: modificarla la dañaría.</string>
+    <string name="append_lost_title">Algo quedó sin guardar</string>
+    <string name="append_lost">La app se cerró antes de agregar esto a «%1$s». La nota sigue como estaba.</string>
+    <string name="append_lost_changed">La app se cerró mientras agregaba esto a «%1$s», y la nota cambió después. Mira si ya lo tiene.</string>
+    <string name="append_lost_gone">La app se cerró antes de agregar esto a «%1$s», y la nota ya no está.</string>
+    <string name="append_lost_open">Abrir la nota</string>
+    <string name="append_lost_forget">Olvidarlo</string>
+    <string name="settings_edit">Notas que ya existen</string>
+    <string name="settings_edit_allow">Permitir modificar notas</string>
+    <string name="settings_edit_explain">Para agregar texto al final de una nota abierta. Si el vault se sincroniza con Syncthing, activa antes su versionado en la computadora y en el teléfono: sin él no hay cómo recuperar la versión anterior de una nota.</string>
 </resources>

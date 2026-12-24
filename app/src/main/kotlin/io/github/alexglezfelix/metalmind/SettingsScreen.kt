@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -21,6 +22,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -43,6 +45,7 @@ import io.github.alexglezfelix.metalmind.core.StartScreen
 @Composable
 fun SettingsScreen(settings: VaultSettings, tree: Uri, onChangeFolder: () -> Unit, onBack: () -> Unit) {
     var start by remember { mutableStateOf(settings.start) }
+    var edit by remember { mutableStateOf(settings.editNotes) }
     var templates by remember { mutableStateOf(settings.templatesFolder) }
     var editingTemplates by rememberSaveable { mutableStateOf(false) }
     if (editingTemplates) {
@@ -95,6 +98,32 @@ fun SettingsScreen(settings: VaultSettings, tree: Uri, onChangeFolder: () -> Uni
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
+            HorizontalDivider(Modifier.padding(top = 8.dp))
+            SectionTitle(stringResource(R.string.settings_edit))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = edit,
+                        role = Role.Switch,
+                        onValueChange = {
+                            settings.editNotes = it
+                            edit = it
+                        },
+                    )
+                    .padding(horizontal = 16.dp),
+            ) {
+                Text(stringResource(R.string.settings_edit_allow), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(checked = edit, onCheckedChange = null, modifier = Modifier.padding(start = 16.dp))
+            }
+            Text(
+                stringResource(R.string.settings_edit_explain),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
             HorizontalDivider(Modifier.padding(top = 8.dp))
             SectionTitle(stringResource(R.string.templates))
             Column(

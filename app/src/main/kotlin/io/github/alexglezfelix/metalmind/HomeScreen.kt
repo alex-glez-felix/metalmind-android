@@ -104,6 +104,7 @@ fun HomeScreen(
             tree = tree,
             navigation = navigation,
             templatesFolder = { settings.templatesFolder },
+            editNotes = { settings.editNotes },
             onCapture = { away.goInside(); onCapture(it) },
             onNewTemplate = { away.goInside(); onNewTemplate(it) },
             onSearch = { away.goInside(); onSearch() },
@@ -117,6 +118,7 @@ private fun VaultBrowser(
     tree: Uri,
     navigation: MutableState<HomeStack>,
     templatesFolder: () -> String,
+    editNotes: () -> Boolean,
     onCapture: (template: String?) -> Unit,
     onNewTemplate: (name: String) -> Unit,
     onSearch: () -> Unit,
@@ -153,6 +155,7 @@ private fun VaultBrowser(
         return
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    InterruptedAppends(tree, editNotes(), onChanged = vault::refresh, onOpen = { stack = stack.open(Place.Note(it)) })
     fun fromDrawer(to: HomeStack) {
         scrolls.removeState(scrollKey(to))
         stack = to

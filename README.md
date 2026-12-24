@@ -2,9 +2,9 @@
 
 App de Android para **capturar notas rápido** en un vault de [Metalmind](https://github.com/alex-glez-felix/metalmind) y **consultarlas** sin abrir la laptop.
 
-El icono abre [Inicio](#inicio): tus notas fijadas y las recientes, con un panel lateral para ir por carpetas y tags. El widget, el tile de Ajustes rápidos y *Compartir* abren directo el campo de texto con el teclado arriba: escribes, guardas, y queda lista para la siguiente. Las notas se leen aquí; editarlas o reorganizarlas se hace en el escritorio.
+El icono abre [Inicio](#inicio): tus notas fijadas y las recientes, con un panel lateral para ir por carpetas y tags. El widget, el tile de Ajustes rápidos y *Compartir* abren directo el campo de texto con el teclado arriba: escribes, guardas, y queda lista para la siguiente. Las notas se leen aquí y, si lo permites, se les [agrega texto al final](#agregar-al-final-de-una-nota); lo demás se hace en el escritorio.
 
-No sincroniza nada por su cuenta: escribe cada captura como un archivo `.md` **nuevo** en una carpeta del vault, y la sincronización la hace la herramienta que ya uses (Syncthing, git). Como nunca modifica un archivo que ya existe, no hay conflictos. Sin tags, la nota cae al buzón.
+No sincroniza nada por su cuenta: escribe cada captura como un archivo `.md` **nuevo** en una carpeta del vault, y la sincronización la hace la herramienta que ya uses (Syncthing, git). Mientras no enciendas *Permitir modificar notas*, nunca cambia un archivo que ya existe, así que no provoca conflictos. Sin tags, la nota cae al buzón.
 
 Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el selector del sistema. El único permiso es el micrófono, para las notas de voz, y se pide al tocarlo.
 
@@ -132,10 +132,10 @@ Tocar un resultado abre la nota para [leerla](#leer-una-nota). Atrás, o `Esc`, 
 
 ### Leer una nota
 
-Las notas se abren **solo para leer**, con el markdown renderizado como en la vista de lectura de Obsidian: encabezados, **negrita**, *cursiva*, ~~tachado~~, `==resaltado==`, código, listas, citas y líneas horizontales; los comentarios `%% %%` no se ven y el HTML se muestra tal cual. Cada línea de la nota es una línea en pantalla, como se escribió. Lo que está a medias (una tabla sin su separadora, una valla sin cerrar) se ve como está escrito.
+Las notas se abren para leer, con el markdown renderizado como en la vista de lectura de Obsidian: encabezados, **negrita**, *cursiva*, ~~tachado~~, `==resaltado==`, código, listas, citas y líneas horizontales; los comentarios `%% %%` no se ven y el HTML se muestra tal cual. Cada línea de la nota es una línea en pantalla, como se escribió. Lo que está a medias (una tabla sin su separadora, una valla sin cerrar) se ve como está escrito.
 
 - **Tablas**: con la alineación de cada columna (`:--`, `:-:`, `--:`) y formato, links y `<br>` dentro de las celdas. Si no caben, se desplazan de lado. Son las mismas que reconoce Metalmind: un `|` escapado (`\|`) o dentro de código, de una fórmula o de un `[[link|alias]]` no separa celdas.
-- **Tareas**: una casilla marcada con lo que sea (`[x]`, `[-]`) cuenta como hecha, como en Obsidian. Aquí no se pueden marcar: la app no modifica notas.
+- **Tareas**: una casilla marcada con lo que sea (`[x]`, `[-]`) cuenta como hecha, como en Obsidian. Aquí todavía no se pueden marcar.
 - **Citas y callouts**, anidados, con el color y el icono de cada tipo. Los plegables (`> [!note]-`) se ven abiertos.
 - **Código**: las líneas largas no se parten, se desplazan de lado. El botón lo copia entero.
 - **Imágenes** del vault: `![[foto.png]]`, `![[foto.png|300]]` (el ancho) y `![texto](fotos/foto.png)`. Se buscan por nombre o ruta, como los links, y desde la carpeta de la nota con `./` o `../`. En medio de un texto queda su nombre y la imagen va debajo del renglón. Las `svg` no se pueden mostrar, y las de internet (`![](https://…)`) son un link: la app no tiene red.
@@ -146,6 +146,20 @@ Las notas se abren **solo para leer**, con el markdown renderizado como en la vi
 - Un `[[link]]` (o `[texto](otra-nota.md)`) abre la nota a la que apunta, por nombre o ruta, sin distinguir mayúsculas. Con alias (`[[nota|texto]]`) se ve el alias.
 - Los links a la web (`[texto](https://…)`, `<https://…>` o una URL suelta) se abren en el navegador.
 - El texto se puede seleccionar y copiar (sin las marcas de markdown; una fórmula se copia como su LaTeX). Una selección no pasa de lo que cabe en pantalla: al alejarse de donde empieza, se pierde.
+
+### Agregar al final de una nota
+
+Con **Ajustes → Permitir modificar notas**, que viene apagado, una nota abierta tiene un botón **+**: abre un campo al pie, con las mismas sugerencias y formato que la captura, y lo que escribas queda al final de la nota, tal cual.
+
+> **Antes de usarlo con tu vault de verdad**, activa el versionado de Syncthing en la computadora **y** en el teléfono (carpeta → *Versiones de archivos*). Viene apagado, y sin él no hay cómo recuperar la versión anterior de una nota. Si quieres probar antes, hazlo en una carpeta aparte.
+
+- **No depende de lo que ves**: se agrega a la nota como esté en ese momento, aunque haya cambiado por fuera. Lo que ya decía queda byte por byte.
+- **Lo escrito no se pierde**: Atrás lo deja de borrador en esa nota, y ahí sigue si Android cierra la app. Si se cierra justo al guardar, al volver la app completa lo que quedó a medias o te muestra lo que no alcanzó a guardar.
+- **Avisa** si la nota termina en un bloque de código sin cerrar, porque lo agregado quedaría dentro.
+- No modifica notas de más de 4 MB ni las que no son texto UTF-8, y nunca vuelve a crear una que se borró.
+- Con el ajuste apagado, la app no escribe en ninguna nota que ya existe, ni para terminar algo pendiente: espera a que lo enciendas.
+
+Cómo se escribe sin dañar la nota, en [docs/edicion.md](docs/edicion.md).
 
 ### Colores
 
@@ -310,7 +324,7 @@ Con git funciona igual: elige la carpeta del clon (por ejemplo, la de Termux o l
 - `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, sus páginas y de quién cuelga cada uno (`TagPage`, `TagGraph`), los íconos (`Tabler`, el mismo archivo que trae el escritorio), las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), las plantillas (`NoteTemplate`, `DateFormat`, `NoteTitle`), crear tags y plantillas sin pisar (`NewFile`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
 - `app/`: la app, Jetpack Compose. Lee y escribe en la carpeta con el Storage Access Framework. Cuándo hay dos paneles y cómo se mueven las flechas por la lista están en `Panes`, con tests JVM: `./gradlew :app:testDebugUnitTest`.
 
-- Editar notas que ya existen (`NoteEditor`, `NoteWriter` y `FileEditJournal` en `core`, `SafNoteFiles` en `app`): está escrito y probado, pero **ninguna pantalla lo usa todavía**. El porqué y el plan, en [docs/edicion.md](docs/edicion.md). `NoteWriterDeviceTest` lo prueba en el almacenamiento de verdad, con el shell reemplazando y borrando la nota en medio: necesita un dispositivo con la carpeta ya elegida en la app; sin ella, se salta.
+- Editar notas que ya existen (`NoteEditor`, `NoteWriter` y `FileEditJournal` en `core`, `SafNoteFiles` en `app`). Lo usa *agregar al final* (`NoteAppender` en `core`, `Appending` en `app`), que guarda lo escrito hasta comprobar que quedó en la nota. El porqué y el plan, en [docs/edicion.md](docs/edicion.md). `NoteWriterDeviceTest` lo prueba en el almacenamiento de verdad, con el shell reemplazando y borrando la nota en medio: necesita un dispositivo con la carpeta ya elegida en la app; sin ella, se salta.
 - `app/src/main/cpp/`: el puente JNI con whisper.cpp. CMake baja la versión fijada (con su SHA-256) y compila ggml con una variante por cada familia de CPU ARM (dotprod, fp16, i8mm, SVE…); al arrancar se carga la mejor que tenga el teléfono. El código nativo se compila en Release (`-O3`) también en el APK debug: sin optimizar, whisper va unas 30 veces más lento (en el emulador, 199 s contra 7 s para 24 s de audio). CI lo comprueba. Whisper usa un hilo por núcleo sin contar los pequeños (`TranscribeThreads`), nunca más que los núcleos disponibles: con un hilo de más, cada paso espera al que no tiene núcleo y tarda decenas de veces más. Hace falta el NDK (`ndk;27.3.13750724`) y CMake 3.31.6 del SDK; Gradle los instala si faltan y aceptaste las licencias. Solo `arm64-v8a` (teléfonos) y `x86_64` (emulador).
 
 - Las fórmulas las compone RaTeX (`io.github.erweixin:ratex-android`), código nativo con las fuentes de KaTeX: suma unos 5 MB al APK. Corre en su propio hilo, con pila de sobra. `FormulasDeviceTest` (en un emulador o un teléfono, `./gradlew connectedDebugAndroidTest`) comprueba que compone las mismas fórmulas que el escritorio y que ninguna rota cierra la app; CI no la corre.
