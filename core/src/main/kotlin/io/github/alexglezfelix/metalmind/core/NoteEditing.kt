@@ -44,8 +44,8 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     /** De qué parte ahora quien tiene cada versión, si lo suyo llegó a la nota y no se le pudo decir (un fallo después). */
     private val rebased = LinkedHashMap<Long, Rebase>()
 
-    /** De una mezcla que al final no se separó, sin espacio ni para volver a dejar el borrador de antes: el que quedó, y el que vale. */
-    private val stale = HashMap<Long, NoteDraft>()
+    /** De una mezcla que al final no se separó y no se pudo volver a dejar el borrador de antes: el que quedó, y el que vale; `null` si no había. */
+    private val stale = HashMap<Long, NoteDraft?>()
 
     private fun rebased(draft: NoteDraft) = rebased[draft.version]?.apply(draft) ?: draft
 
@@ -214,7 +214,7 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
                     if (before != null) store(before) else forget(note)
                 } catch (_: IOException) {
                     // Queda el nuevo, que lo tiene todo.
-                    if (before != null) left?.let { stale[it.version] = before }
+                    left?.let { stale[it.version] = before }
                 }
             }
         }
@@ -249,7 +249,8 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     /** Cómo quedó lo que se estaba escribiendo en [note] cuando la app se cerró, y de qué parte ahora lo demás. */
     private fun resolve(note: String): Rebase? {
         appender.settle(note)
-        val edit = pending(note) ?: return null
+        // Si murió antes de empezar a separar una mezcla, el borrador ya pregunta y lo suyo sigue en la nota.
+        val edit = pending(note) ?: return load(note)?.takeIf { it.ask }?.let { recount(it, it.text) }
         val rewrite = edit.kind == PendingEdit.Kind.Rewrite
         val from = load(note)?.base ?: edit.before
         val result = writer.recover(edit) { if (rewrite) landed(edit) }
@@ -281,7 +282,12 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
             // Al deshacer una mezcla, la que lo tiene todo es la de antes.
             val whole = String(if (edit.kind == PendingEdit.Kind.Restore) edit.before else edit.after)
             val written = NoteLines.of(whole.toByteArray())?.text ?: whole
-            val typedFrom = draft?.let { if (edit.kind == PendingEdit.Kind.Rewrite) edit.text else NoteLines.of(it.base)?.text }
+            val typedFrom = when {
+                draft == null -> null
+                edit.kind == PendingEdit.Kind.Rewrite -> edit.text
+                // De lo escrito, lo que ya está en ella no se pone otra vez.
+                else -> counted(draft, draft.text, whole.toByteArray())?.to?.let(NoteLines::of)?.text
+            }
             rescue(edit, bytes, if (draft == null || typedFrom == null) written else replay(typedFrom, draft.text, written), draft)
             writer.forget(edit)
             return null
@@ -295,10 +301,29 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
         val after = NoteLines.of(edit.after)?.text ?: edit.text
         val left = draft ?: NoteDraft(note, edit.before, after, 0, version = NoteDraft.newVersion())
         val sent = if (edit.kind == PendingEdit.Kind.Rewrite && draft != null) edit.text else left.text
-        val rebase = Rebase(left.base, arrived(base, sent, now, bytes))
-        // Con la misma versión: es lo mismo, contado desde otro sitio.
-        if (left.text == NoteLines.of(rebase.to)?.text) forget(note) else save(rebase.apply(left))
+        // Antes de quitar la anotación, el borrador.
+        val rebase = recount(left, sent, fresh = draft == null)
         writer.forget(edit)
+        return rebase
+    }
+
+    /** Desde dónde contar [draft], que mandaba [sent], para no repetir lo que ya se ve en [note]. */
+    private fun counted(draft: NoteDraft, sent: String, note: ByteArray): Rebase? {
+        val now = NoteLines.of(note) ?: return null
+        val base = NoteLines.of(draft.base) ?: return null
+        val mine = NoteLines.of(sent.toByteArray()) ?: return null
+        return Rebase(draft.base, arrived(base, mine, now, note))
+    }
+
+    /** Deja [draft] contado desde lo que ya se ve en su nota; si no le queda nada, lo olvida. Con [fresh], todavía no está guardado. */
+    private fun recount(draft: NoteDraft, sent: String, fresh: Boolean = false): Rebase? {
+        val rebase = writer.read(draft.note)?.let { counted(draft, sent, it) }
+        if (rebase == null) {
+            if (fresh) save(draft)
+            return null
+        }
+        // Con la misma versión: es lo mismo, contado desde otro sitio.
+        if (draft.text == NoteLines.of(rebase.to)?.text) forget(draft.note) else if (fresh || !rebase.to.contentEquals(draft.base)) save(rebase.apply(draft))
         return rebase
     }
 
@@ -311,70 +336,75 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     }
 
     /**
-     * Deja [text] en un borrador que pregunta por todo lo que sea distinto de
-     * la nota de ahora, [bytes]. Lo que solo está en ella va también.
+     * Deja en un borrador, que pregunta por todo lo distinto, la nota de ahora
+     * ([bytes]) con lo que le falta de [wanted]: lo que solo está en ella se queda.
      */
-    private fun rescue(edit: PendingEdit, bytes: ByteArray, text: String, draft: NoteDraft? = null) {
+    private fun rescue(edit: PendingEdit, bytes: ByteArray, wanted: String, draft: NoteDraft? = null) {
         val before = NoteLines.of(edit.before)
         val now = NoteLines.of(bytes)
-        val clean = NoteLines.of(text.toByteArray())?.text ?: text
-        val all = if (before == null || now == null) clean else replay(before.text, union(before, now), clean)
-        store(NoteDraft(edit.note, if (now == null) edit.before else bytes, all, draft?.cursor ?: 0, ask = true))
-    }
-
-    /** Los renglones de [before] y además los que [now] agregó. */
-    private fun union(before: NoteLines, now: NoteLines): String {
-        val old = before.lines.map { it.text }
-        val new = now.lines.map { it.text }
-        val all = ArrayList<String>()
-        var at = 0
-        for (change in LineDiff.changes(old, new)) {
-            all += old.subList(at, change.oldEnd)
-            all += new.subList(change.newStart, change.newEnd)
-            at = change.oldEnd
+        val all = NoteLines.of(wanted.toByteArray()) ?: return
+        val text = if (before == null || now == null) all.text else {
+            val removed = Counts(before, all)
+            val lacking = Counts(all, now)
+            walk(now, all, keep = { !removed.take(it) }, add = lacking::take).joinToString("\n") { it.text }
         }
-        all += old.subList(at, old.size)
-        return all.joinToString("\n")
+        store(NoteDraft(edit.note, if (now == null) edit.before else bytes, text, draft?.cursor ?: 0, ask = true))
     }
 
     /**
      * [base] con los cambios hacia [sent] que ya se ven en [now], de bytes
-     * [bytes]. No se puede saber si llegaron de aquí o de otro equipo, y da
-     * igual: puestos en la base, la mezcla no los repite ni los quita.
+     * [bytes], y donde se ven. No se puede saber si llegaron de aquí o de otro
+     * equipo, y da igual: puestos en la base, la mezcla no los repite ni los quita.
      */
-    private fun arrived(base: NoteLines, sent: String, now: NoteLines, bytes: ByteArray): ByteArray {
-        val old = base.lines.map { it.text }
-        val new = sent.split('\n')
-        // Cuántos hay de más en la nota, o de menos.
-        val more = HashMap(count(now))
-        for ((line, n) in count(base)) more[line] = (more[line] ?: 0) - n
-        fun take(line: String, sign: Int): Boolean {
-            val n = more[line] ?: 0
-            if (n * sign <= 0) return false
-            more[line] = n - sign
-            return true
-        }
-        val out = ArrayList<NoteLine>()
-        var at = 0
-        for (change in LineDiff.changes(old, new)) {
-            out += base.lines.subList(at, change.oldStart)
-            at = change.oldEnd
-            val removed = base.lines.subList(change.oldStart, change.oldEnd).map { it to (it.text.isNotBlank() && take(it.text, -1)) }
-            val added = new.subList(change.newStart, change.newEnd).map { it to (it.isNotBlank() && take(it, 1)) }
-            // Un renglón vacío va con los que lo acompañan.
-            val told = removed.filter { it.first.text.isNotBlank() }.map { it.second } + added.filter { it.first.isNotBlank() }.map { it.second }
-            val all = told.isNotEmpty() && told.all { it }
-            for ((line, gone) in removed) if (!gone && !(all && line.text.isBlank())) out += line
-            for ((line, there) in added) if (there || all && line.isBlank()) out += NoteLine(line, "")
-        }
-        out += base.lines.subList(at, base.lines.size)
+    private fun arrived(base: NoteLines, sent: NoteLines, now: NoteLines, bytes: ByteArray): ByteArray {
+        val removed = Counts(base, sent)
+        val added = Counts(sent, base)
+        var seen = false
+        val out = walk(base, now, keep = { line -> !removed.take(line).also { if (it) seen = true } }, add = { line -> added.take(line).also { if (it) seen = true } }, sent)
+        // Llegó todo: también sus renglones vacíos, que solos no se distinguen.
+        if (seen && out.map { it.text }.filter { it.isNotBlank() } == sent.lines.map { it.text }.filter { it.isNotBlank() }) return sent.bytes()
         if (out.joinToString("\n") { it.text } == now.text) return bytes
         val end = base.lines.first().end.ifEmpty { "\n" }
         val lines = out.ifEmpty { listOf(NoteLine("", "")) }
         return NoteLines(base.bom, lines.mapIndexed { i, line -> NoteLine(line.text, if (i == lines.lastIndex) "" else line.end.ifEmpty { end }) }).bytes()
     }
 
-    private fun count(note: NoteLines): Map<String, Int> = note.lines.map { it.text }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
+    /** Cuántas veces de más está cada renglón de [more] que en [than]; los vacíos no cuentan. */
+    private class Counts(more: NoteLines, than: NoteLines) {
+        private val left = HashMap(count(more)).also { for ((line, n) in count(than)) it[line] = (it[line] ?: 0) - n }
+
+        fun take(line: String): Boolean {
+            val n = left[line] ?: 0
+            if (n > 0) left[line] = n - 1
+            return n > 0
+        }
+    }
+
+    /**
+     * De [from] a [to]: de lo que cambia, los renglones de [from] que diga [keep]
+     * y los de [to] que diga [add]. Uno vacío va con los que lo acompañan, o con
+     * el que sigue si también en [like] van juntos.
+     */
+    private fun walk(from: NoteLines, to: NoteLines, keep: (String) -> Boolean, add: (String) -> Boolean, like: NoteLines? = null): List<NoteLine> {
+        val apart = like?.lines.orEmpty().zipWithNext().filter { (line, next) -> line.text.isBlank() && next.text.isNotBlank() }.mapTo(HashSet()) { it.second.text }
+        val out = ArrayList<NoteLine>()
+        var at = 0
+        for (change in LineDiff.changes(from.lines.map { it.text }, to.lines.map { it.text })) {
+            out += from.lines.subList(at, change.oldStart)
+            at = change.oldEnd
+            val old = from.lines.subList(change.oldStart, change.oldEnd).map { it to (it.text.isNotBlank() && keep(it.text)) }
+            val new = to.lines.subList(change.newStart, change.newEnd).map { it to (it.text.isNotBlank() && add(it.text)) }
+            val dropped = old.any { it.first.text.isNotBlank() } && old.none { it.second }
+            val taken = new.any { it.first.text.isNotBlank() } && new.all { it.second || it.first.text.isBlank() }
+            for ((line, kept) in old) if (kept || line.text.isBlank() && !dropped) out += line
+            for ((i, line) in new.withIndex()) {
+                val next = new.getOrNull(i + 1)
+                if (line.second || line.first.text.isBlank() && (taken || next != null && next.second && next.first.text in apart)) out += line.first
+            }
+        }
+        out += from.lines.subList(at, from.lines.size)
+        return out
+    }
 
     /** Lo de [edit] está en la nota: en el borrador queda, si acaso, lo que se escribió después. */
     private fun landed(edit: PendingEdit) {
@@ -397,7 +427,7 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
 
     private fun pending(note: String) = writer.unresolved().firstOrNull { it.note == note && it.kind != PendingEdit.Kind.Append }
 
-    private fun load(note: String): NoteDraft? = drafts.load(note)?.let { stale[it.version] ?: it }.also { if (it == null) versions -= note else versions[note] = it.version }
+    private fun load(note: String): NoteDraft? = drafts.load(note)?.let { if (it.version in stale) stale[it.version] else it }.also { if (it == null) versions -= note else versions[note] = it.version }
 
     private fun forget(note: String) {
         drafts.remove(note)
@@ -453,6 +483,8 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     }
 
     private companion object {
+        fun count(note: NoteLines): Map<String, Int> = note.lines.map { it.text }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
+
         const val ATTEMPTS = 3
         const val KNOWN = 8
     }
