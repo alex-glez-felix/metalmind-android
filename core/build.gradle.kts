@@ -20,4 +20,6 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // Las pruebas al azar, con millones de casos: -Pazar=largo.
+    systemProperty("azar", providers.gradleProperty("azar").getOrElse(""))
 }
