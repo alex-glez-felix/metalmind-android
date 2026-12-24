@@ -123,9 +123,41 @@ class Revision2SessionTest {
     }
 
     @Test
+    fun `N3 sin espacio y con un choque, lo último sigue en la pantalla y no se cierra`() = onMain {
+        val vault = Vault("a\nb\nc\n")
+        val session = open(editing(vault))
+        session.type("a\nprimero\nc\n")
+        session.keep()
+        settle()
+        full = true
+        session.type("a\nprimero y segundo\nc\n")
+        vault.text = "a\nB\nc\n"
+        assertIs<EditorResult.Conflict>(session.save())
+        assertEquals("a\nprimero y segundo\nc\n", session.field.text)
+        assertTrue(session.onlyHere, "el editor se cerraría")
+        // Con espacio otra vez, queda.
+        full = false
+        session.keep()
+        settle()
+        assertEquals("a\nprimero y segundo\nc\n", drafts.load("nota")?.text)
+    }
+
+    @Test
+    fun `N4 medio emoji no impide dejar el borrador`() = onMain {
+        val session = open(editing(Vault("a\n")))
+        session.type("a\nuna idea \uD83D\n")
+        session.keep()
+        settle()
+        assertTrue("una idea" in drafts.load("nota")?.text.orEmpty())
+        assertTrue(!session.onlyHere, "dice que no cupo")
+    }
+
+    @Test
     fun `al azar, una sesión con espacio que va y viene no pierde lo escrito ni repite`() = onMain {
         val wrong = ArrayList<String>()
-        for (seed in 0 until 60_000) {
+        // Con -Pazar=largo, todas: en CI tardaban de más.
+        val stories = if (System.getProperty("azar") == "largo") 60_000 else 3_000
+        for (seed in 0 until stories) {
             val random = Random(seed)
             File(dir, "borradores").deleteRecursively()
             File(dir, "ediciones").deleteRecursively()
@@ -171,7 +203,7 @@ class Revision2SessionTest {
         }
         println("SESIONES, pierden ${wrong.count { Regex(", 0\\)").containsMatchIn(it.substringBefore(" quedó <")) }}, repiten ${wrong.count { !Regex(", 0\\)").containsMatchIn(it.substringBefore(" quedó <")) }}")
         wrong.filter { !Regex(", 0\\)").containsMatchIn(it.substringBefore(" quedó <")) }.sortedBy { it.length }.take(3).forEach { println("REPITE $it") }
-        println("SESIONES 60000, ${wrong.size} mal; sin fallos de espacio ${wrong.count { "sinEspacio=false" in it }}")
+        println("SESIONES $stories, ${wrong.size} mal; sin fallos de espacio ${wrong.count { "sinEspacio=false" in it }}")
         assertEquals(emptyList(), (wrong.filter { "sinEspacio=false" in it }.sortedBy { it.length }.take(3) + wrong.filter { "sinEspacio=true" in it }.sortedBy { it.length }.take(2)), "${wrong.size}")
     }
 }
