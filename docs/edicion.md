@@ -1,8 +1,8 @@
 # Edición mínima en el teléfono
 
-Propuesta, sin implementar. Parte de la [issue #19](https://github.com/alex-glez-felix/metalmind-android/issues/19): el teléfono captura y encuentra; editar es "corregir algo o agregar una línea".
+Aprobado el 24-dic-2026 (§7); se implementa por partes (§6). Parte de la [issue #19](https://github.com/alex-glez-felix/metalmind-android/issues/19): el teléfono captura y encuentra; editar es "corregir algo o agregar una línea".
 
-**Recomendación:** permitir tres ediciones y ninguna más: agregar al final, marcar una casilla y corregir un renglón. En ese orden, detrás de un ajuste apagado, y sin editor de texto completo.
+**Qué se hace:** permitir tres ediciones y ninguna más: agregar al final, marcar una casilla y corregir un renglón. En ese orden, detrás de un ajuste apagado, y sin editor de texto completo.
 
 **El precio:** hoy no hay conflictos porque la app solo crea archivos. Syncthing los detecta **por archivo**, no por renglón: si la misma nota cambia en el teléfono y en la computadora antes de sincronizar, habrá una copia `.sync-conflict-`, aunque en el teléfono solo se haya agregado una línea. Ningún cuidado al escribir lo evita; solo se puede hacer raro y visible.
 
@@ -88,7 +88,7 @@ Conclusión: no mezclar automáticamente, no pisar en silencio como Markor, y en
 | Cumple la #19 | A medias: no corrige y llena el buzón | Sí | De más: es el editor que la #19 descarta |
 | Trabajo | Poco | Medio | Mucho: cursor, deshacer, borradores y pantalla de conflicto |
 
-**Recomiendo B.** A no resuelve la errata, que es la razón para editar. C agrega riesgo para algo que se hace mejor en la computadora. La forma de escribir de B serviría igual si algún día se quiere C.
+**Se eligió B.** A no resuelve la errata, que es la razón para editar. C agrega riesgo para algo que se hace mejor en la computadora. La forma de escribir de B serviría igual si algún día se quiere C.
 
 ## 6. Plan
 
@@ -105,12 +105,15 @@ Cada PR se puede fusionar sola. La app no modifica ninguna nota hasta la 4.
 
 Entre la 4 y la 5 conviene usarla unos días en el S24 con Syncthing real y contar las copias en conflicto. Si salen seguido, se para ahí.
 
-## 7. Preguntas para Alex
+## 7. Decisiones
 
-1. **¿Aceptas cambiar "nunca modifica una nota" por "solo la modifica cuando tú lo pides"?** Recomiendo que sí, con el ajuste apagado al principio. Si la garantía te importa más, la opción es A.
-2. **¿Te basta con corregir un renglón a la vez?** Recomiendo que sí. Si lo que imaginas es reescribir párrafos, eso es C y cambia el plan.
-3. **¿Lo que agregas va tal cual o con fecha y hora?** Recomiendo tal cual: la app no inventa contenido, igual que en la captura.
-4. **¿Tienes activo el versionado de Syncthing en la computadora y en el teléfono?** Recomiendo activarlo en los dos antes de la PR 4. Si no usas git, es la única red que no depende de Metalmind.
+De Alex, 24-dic-2026:
+
+1. **La app puede modificar una nota, pero solo cuando él lo pide.** El ajuste *Permitir modificar notas* empieza apagado. Reemplaza a "nunca modifica una nota" desde la PR 4; hasta entonces la garantía sigue igual.
+2. **Un renglón a la vez.** Sin editor de texto completo.
+3. **Lo que se agrega va tal cual**, sin fecha ni hora.
+
+**Pendiente antes de la PR 4:** el versionado de Syncthing. No se sabe cómo está configurado en la computadora ni en el teléfono. La recomendación es activarlo en los dos: si no se usa git, es la única red que no depende de Metalmind.
 
 [fsp-rename]: https://github.com/aosp-mirror/platform_frameworks_base/blob/6e47c7075b91983ae501114425ea25e6df7690c8/core/java/com/android/internal/content/FileSystemProvider.java#L281-L308
 [fu-unique]: https://github.com/aosp-mirror/platform_frameworks_base/blob/6e47c7075b91983ae501114425ea25e6df7690c8/core/java/android/os/FileUtils.java#L1107-L1121
