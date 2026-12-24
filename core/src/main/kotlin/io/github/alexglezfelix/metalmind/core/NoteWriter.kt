@@ -278,11 +278,12 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
     fun discard(edit: PendingEdit): Boolean {
         val now = files.read(edit.note)
         if (now != null && !now.contentEquals(edit.before)) {
-            if (!now.contentEquals(edit.after) && !isTorn(edit, now)) return false
+            // Aquí no hay duda: se pidió que lo mío no quede.
+            if (!now.contentEquals(edit.after) && !isPartial(now, edit.before, edit.after)) return false
             overwrite(edit.note, now, edit.before)
             val left = files.read(edit.note)
             if (left != null && !left.contentEquals(edit.before)) {
-                if (left.contentEquals(edit.after) || isTorn(edit, left)) throw IOException("la nota quedó a medias")
+                if (left.contentEquals(edit.after) || isPartial(left, edit.before, edit.after)) throw IOException("la nota quedó a medias")
                 return false
             }
         }
@@ -387,16 +388,25 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
             return now.indices.all { i -> i < before.size && now[i] == before[i] || i < after.size && now[i] == after[i] }
         }
 
-        /** Si cada renglón de [now] es uno de [before] o de [after], ni uno de más, y están los que tienen las dos. */
+        /**
+         * Si [now] la pudo dejar alguien: cada renglón es uno de [before] o de
+         * [after], ni uno de más, están los que tienen las dos, y en su orden.
+         */
         internal fun isWhole(now: ByteArray, before: ByteArray, after: ByteArray): Boolean {
             // Cortada entre el `\r` y el `\n`.
             if (now.lastOrNull() == '\r'.code.toByte()) return false
-            fun count(note: ByteArray) = String(note).split('\n').groupingBy { it }.eachCount()
-            val old = count(before)
-            val new = count(after)
-            val here = count(now)
-            return here.all { (line, n) -> n <= maxOf(old[line] ?: 0, new[line] ?: 0) } &&
-                old.all { (line, n) -> minOf(n, new[line] ?: 0) <= (here[line] ?: 0) }
+            // Ni el BOM ni el salto hacen distinto un renglón.
+            fun lines(note: ByteArray) = String(note).removePrefix("\uFEFF").split('\n').map { it.removeSuffix("\r") }
+            val here = lines(now)
+            val sides = listOf(lines(before), lines(after))
+            val (old, new) = sides.map { side -> side.groupingBy { it }.eachCount() }
+            val count = here.groupingBy { it }.eachCount()
+            if (count.any { (line, n) -> n > maxOf(old[line] ?: 0, new[line] ?: 0) }) return false
+            if (old.any { (line, n) -> minOf(n, new[line] ?: 0) > (count[line] ?: 0) }) return false
+            return sides.all { side ->
+                val left = side.iterator()
+                here.filter(side.toHashSet()::contains).all { line -> left.asSequence().any { it == line } }
+            }
         }
 
         private fun firstDifference(a: ByteArray, b: ByteArray): Int {
