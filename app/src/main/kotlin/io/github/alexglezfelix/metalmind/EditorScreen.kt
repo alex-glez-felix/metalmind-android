@@ -385,7 +385,7 @@ fun EditorNotices(tree: Uri, snackbar: SnackbarHostState, onChanged: () -> Unit,
 private fun message(context: Context, result: EditorResult?): String? = when (result) {
     null -> null
     is EditorResult.Saved -> if (result.joined != null) context.getString(R.string.editor_joined) else null
-    is EditorResult.Conflict -> context.getString(R.string.editor_conflict)
+    is EditorResult.Conflict -> context.getString(if (result.kept) R.string.editor_conflict else R.string.editor_only_here)
     EditorResult.Gone -> context.getString(R.string.editor_gone)
     is EditorResult.NotEditable -> notEditable(context, result.reason)
     is EditorResult.NotSaved -> if (!result.kept) context.getString(R.string.editor_only_here) else result.cause?.let { context.getString(R.string.editor_failed_because, it) } ?: context.getString(R.string.editor_failed)
