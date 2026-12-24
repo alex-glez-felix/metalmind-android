@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import io.github.alexglezfelix.metalmind.core.NoteTemplate
 import io.github.alexglezfelix.metalmind.core.StartScreen
@@ -59,6 +60,8 @@ fun SettingsScreen(settings: VaultSettings, tree: Uri, onChangeFolder: () -> Uni
                 editingTemplates = false
             },
             onDismiss = { editingTemplates = false },
+            // El escritorio distingue mayúsculas en el nombre de la carpeta.
+            capitalization = KeyboardCapitalization.None,
         )
     }
     Scaffold(

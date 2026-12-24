@@ -174,6 +174,7 @@ fun TextPrompt(
     problem: @Composable (String) -> String?,
     onDone: (String) -> Unit,
     onDismiss: () -> Unit,
+    capitalization: KeyboardCapitalization = KeyboardCapitalization.Sentences,
 ) {
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length)))
@@ -192,7 +193,7 @@ fun TextPrompt(
                 singleLine = true,
                 isError = !wrong.isNullOrEmpty(),
                 supportingText = if (wrong.isNullOrEmpty()) null else ({ Text(wrong) }),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardOptions = KeyboardOptions(capitalization = capitalization, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (wrong == null) onDone(field.text) }),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
