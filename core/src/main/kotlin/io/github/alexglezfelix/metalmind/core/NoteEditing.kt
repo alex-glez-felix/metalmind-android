@@ -248,7 +248,8 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
         val draft = load(from) ?: return
         // Si una vez anterior se cortó a la mitad, esto ya pudo llegar a la nota.
         val moved = NoteDraft(to, draft.base, draft.text, draft.cursor, draft.ask)
-        val rebase = writer.read(to)?.let { counted(moved, moved.text, it) }
+        // Con algo a medias, lo que se ve en ella todavía puede irse.
+        val rebase = if (pending(to) != null) null else writer.read(to)?.let { counted(moved, moved.text, it) }
         if (rebase == null || NoteLines.of(rebase.to)?.text != moved.text) put(rebase?.apply(moved) ?: moved)
         forget(from)
     }
