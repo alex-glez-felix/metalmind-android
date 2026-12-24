@@ -202,6 +202,8 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
             SaveResult.Saved -> true
             // Se empezó a escribir: lo escrito se queda en borrador pase lo que pase.
             is SaveResult.Unfinished -> try {
+                // Queda ese borrador, y lo de quien lo pidió ya va en él.
+                if (now != null && version != null) know(NoteDraft(note, joined.draft.base, now, 0), version)
                 val recovered = writer.recover(result.edit)
                 if (recovered != Recovery.Saved) settle(result.edit, recovered, torn = result.cause != null)
                 recovered == Recovery.Saved
@@ -355,7 +357,8 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
             return null
         }
         val now = writer.read(draft.note)?.let(NoteLines::of)?.let(::count).orEmpty()
-        val nothing = if (ask || draft.ask) count(NoteLines.typed(draft.text)).all { (line, n) -> n <= (now[line] ?: 0) } else draft.text == NoteLines.of(rebase.to)?.text
+        val all = count(NoteLines.typed(draft.text)).all { (line, n) -> n <= (now[line] ?: 0) }
+        val nothing = draft.text == NoteLines.of(rebase.to)?.text && (all || !ask && !draft.ask)
         // Con la misma versión: es lo mismo, contado desde otro sitio.
         val left = rebase.apply(draft).let { NoteDraft(it.note, it.base, it.text, it.cursor, it.ask || ask, it.version) }
         if (nothing) forget(draft.note) else if (fresh || left.ask != draft.ask || !left.base.contentEquals(draft.base)) save(left)
@@ -440,14 +443,30 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
             val new = to.lines.subList(change.newStart, change.newEnd).map { it to (it.text.isNotBlank() && add(it.text)) }
             val dropped = old.any { it.first.text.isNotBlank() } && old.none { it.second }
             val taken = new.any { it.first.text.isNotBlank() } && new.all { it.second || it.first.text.isBlank() }
-            for ((line, kept) in old) if (kept || line.text.isBlank() && !dropped) out += line
-            for ((i, line) in new.withIndex()) {
+            val left = old.filter { (line, kept) -> kept || line.text.isBlank() && !dropped }.map { it.first }
+            val put = new.filterIndexed { i, (line, there) ->
                 val next = new.getOrNull(i + 1)
-                if (line.second || line.first.text.isBlank() && (taken || next != null && next.second && next.first.text in apart)) out += line.first
-            }
+                there || line.text.isBlank() && (taken || next != null && next.second && next.first.text in apart)
+            }.map { it.first }
+            out += if (like == null) left + put else inOrder(left, put, like)
         }
         out += from.lines.subList(at, from.lines.size)
         return out
+    }
+
+    /** [a] y [b] en un mismo sitio, en el orden que tienen en [like]; uno vacío va con el que sigue. */
+    private fun inOrder(a: List<NoteLine>, b: List<NoteLine>, like: NoteLines): List<NoteLine> {
+        if (a.isEmpty() || b.isEmpty()) return a + b
+        val places = HashMap<String, Int>()
+        for ((i, line) in like.lines.withIndex()) places.putIfAbsent(line.text, i)
+        fun place(of: List<NoteLine>, i: Int) = of.subList(i, of.size).firstOrNull { it.text.isNotBlank() }?.let { places[it.text] ?: -1 } ?: Int.MAX_VALUE
+        val out = ArrayList<NoteLine>()
+        var i = 0
+        for (j in b.indices) {
+            while (i < a.size && place(a, i) <= place(b, j)) out += a[i++]
+            out += b[j]
+        }
+        return out + a.subList(i, a.size)
     }
 
     /** Lo de [edit] está en la nota: en el borrador queda, si acaso, lo que se escribió después. */
@@ -466,7 +485,8 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
         if (edit.kind == PendingEdit.Kind.Rewrite && load(edit.note) == null && after != null) {
             store(NoteDraft(edit.note, edit.before, after.text, 0))
         }
-        if (!writer.discard(edit)) writer.forget(edit)
+        // Ya se vio cómo quedó la nota, y no es a medias.
+        writer.forget(edit)
     }
 
     private fun pending(note: String) = writer.unresolved().firstOrNull { it.note == note && it.kind != PendingEdit.Kind.Append }
