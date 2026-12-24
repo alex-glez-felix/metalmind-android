@@ -14,7 +14,7 @@ object NoteTitle {
 
         TooLong,
 
-        /** Ya hay una nota con ese nombre en la carpeta de las capturas. */
+        /** Ya hay una nota con ese nombre en la carpeta donde va. */
         Taken,
     }
 
@@ -31,13 +31,13 @@ object NoteTitle {
         return stem.trimEnd()
     }
 
-    /** Qué tiene de malo [name], ya pasado por [clean], o `null` si vale. */
-    fun problem(name: String, index: VaultIndex): Problem? = when {
+    /** Qué tiene de malo [name], ya pasado por [clean], para una nota en [folder] (vacía, la raíz); `null` si vale. */
+    fun problem(name: String, index: VaultIndex, folder: String = ""): Problem? = when {
         name.isEmpty() -> Problem.Empty
         name.startsWith('.') -> Problem.Hidden
         name.any { it in FORBIDDEN || it.isISOControl() } -> Problem.Characters
         name.toByteArray().size > MAX_BYTES -> Problem.TooLong
-        index.hasNote(name + NoteName.EXTENSION) -> Problem.Taken
+        index.hasNote((if (folder.isEmpty()) "" else "$folder/") + name + NoteName.EXTENSION) -> Problem.Taken
         else -> null
     }
 

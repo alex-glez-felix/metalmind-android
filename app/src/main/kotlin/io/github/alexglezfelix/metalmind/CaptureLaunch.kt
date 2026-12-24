@@ -11,6 +11,9 @@ object CaptureLaunch {
     /** El nombre de la plantilla con la que empieza. */
     const val EXTRA_TEMPLATE = "plantilla"
 
+    /** El nombre de la plantilla que se va a escribir. */
+    const val EXTRA_NEW_TEMPLATE = "plantilla_nueva"
+
     /**
      * Directo, desde fuera de Inicio: el tile, el widget y "Al abrir la app:
      * Captura". Si ya hay una captura abierta, vuelve esa con su borrador
@@ -24,6 +27,10 @@ object CaptureLaunch {
     /** Encima de Inicio: Atrás vuelve ahí. Con [template], empieza con esa plantilla. */
     fun fromHome(context: Context, template: String? = null): Intent =
         Intent(context, CaptureActivity::class.java).putExtra(EXTRA_FROM_HOME, true).putExtra(EXTRA_TEMPLATE, template)
+
+    /** Encima de Inicio, para escribir la plantilla nueva [name]. */
+    fun newTemplate(context: Context, name: String): Intent =
+        Intent(context, CaptureActivity::class.java).putExtra(EXTRA_FROM_HOME, true).putExtra(EXTRA_NEW_TEMPLATE, name)
 
     fun pendingIntent(context: Context): PendingIntent =
         PendingIntent.getActivity(

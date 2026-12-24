@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
@@ -49,14 +50,16 @@ import io.github.alexglezfelix.metalmind.core.Folder
 import io.github.alexglezfelix.metalmind.core.FolderRow
 import io.github.alexglezfelix.metalmind.core.FolderTree
 import io.github.alexglezfelix.metalmind.core.NoteSource
+import io.github.alexglezfelix.metalmind.core.NoteTemplate
 import io.github.alexglezfelix.metalmind.core.Place
 import io.github.alexglezfelix.metalmind.core.TagSuggestion
+import io.github.alexglezfelix.metalmind.core.TemplateItem
 import io.github.alexglezfelix.metalmind.core.VaultIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Lo que cuenta el panel, sacado del índice de una vez. */
-private class DrawerCounts(val folders: Folder, val tags: List<TagSuggestion>, val inbox: Int)
+private class DrawerCounts(val folders: Folder, val tags: List<TagSuggestion>, val templates: List<TemplateItem>, val inbox: Int)
 
 /** Sangría por nivel de carpeta. */
 private val INDENT = 16.dp
@@ -69,12 +72,18 @@ fun HomeDrawer(
     current: Place,
     onHome: () -> Unit,
     onSource: (NoteSource) -> Unit,
+    onNewTag: () -> Unit,
+    templatesFolder: String,
+    onTemplate: (String) -> Unit,
+    onNewTemplate: () -> Unit,
     onSettings: () -> Unit,
 ) {
     var counts by remember { mutableStateOf<DrawerCounts?>(null) }
-    LaunchedEffect(index) {
+    LaunchedEffect(index, templatesFolder) {
         if (index == null) return@LaunchedEffect
-        counts = withContext(Dispatchers.Default) { DrawerCounts(index.folders(), index.tags(), index.inboxCount) }
+        counts = withContext(Dispatchers.Default) {
+            DrawerCounts(index.folders(), index.tags(), NoteTemplate.list(index, templatesFolder), index.inboxCount)
+        }
     }
     var open by rememberSaveable { mutableStateOf(listOf<String>()) }
     val context = LocalContext.current
@@ -82,7 +91,7 @@ fun HomeDrawer(
     var closed by remember { mutableStateOf(settings.closedSections) }
 
     @Composable
-    fun Section(section: DrawerSection, title: Int) = SectionHeader(stringResource(title), open = section !in closed) {
+    fun Section(section: DrawerSection, title: Int, add: DrawerAdd? = null) = SectionHeader(stringResource(title), open = section !in closed, add) {
         closed = if (section in closed) closed - section else closed + section
         settings.closedSections = closed
     }
@@ -133,11 +142,21 @@ fun HomeDrawer(
                 )
             }
             val tags = shown?.tags.orEmpty()
-            if (tags.isNotEmpty()) item { Section(DrawerSection.Tags, R.string.tags) }
+            // Aunque no haya ninguno: aquí se crean.
+            if (shown != null) item { Section(DrawerSection.Tags, R.string.tags, DrawerAdd(R.string.tag_new, onNewTag)) }
             items(if (DrawerSection.Tags in closed) emptyList() else tags, key = { "tag:${it.name}" }) { tag ->
                 val target = NoteSource.Tagged(tag.name)
                 DrawerItem(tag.name, tag.notes, selected = source == target, onClick = { onSource(target) }) {
                     Text("#", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            if (shown != null) {
+                item { Section(DrawerSection.Templates, R.string.templates, DrawerAdd(R.string.template_new, onNewTemplate)) }
+            }
+            val templates = shown?.templates.orEmpty()
+            items(if (DrawerSection.Templates in closed) emptyList() else templates, key = { "plantilla:${it.name}" }) { template ->
+                DrawerItem(template.name, null, selected = false, onClick = { onTemplate(template.name) }) {
+                    Icon(painterResource(R.drawable.ic_template), contentDescription = null)
                 }
             }
         }
@@ -148,9 +167,16 @@ fun HomeDrawer(
     }
 }
 
-/** El encabezado de una sección, que la pliega entera. TalkBack dice si está plegada y qué hace tocarlo. */
+/** El + del encabezado de una sección, con lo que crea ([label]). */
+private class DrawerAdd(val label: Int, val onClick: () -> Unit)
+
+/**
+ * El encabezado de una sección, que la pliega entera, y si se le pueden
+ * agregar cosas, su +. Cada uno ocupa 48 dp. TalkBack dice si está plegada y
+ * qué hace tocarlo, y se detiene aparte en el +.
+ */
 @Composable
-private fun SectionHeader(title: String, open: Boolean, onToggle: () -> Unit) {
+private fun SectionHeader(title: String, open: Boolean, add: DrawerAdd?, onToggle: () -> Unit) {
     val state = stringResource(if (open) R.string.section_open else R.string.section_closed)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -168,7 +194,7 @@ private fun SectionHeader(title: String, open: Boolean, onToggle: () -> Unit) {
                 heading()
                 stateDescription = state
             }
-            .padding(start = 8.dp, end = 12.dp),
+            .padding(start = 8.dp),
     ) {
         Text(
             title,
@@ -176,11 +202,22 @@ private fun SectionHeader(title: String, open: Boolean, onToggle: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        Icon(
-            if (open) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (add != null) {
+            IconButton(onClick = add.onClick) {
+                Icon(
+                    Icons.Filled.Add,
+                    contentDescription = stringResource(add.label),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                if (open) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

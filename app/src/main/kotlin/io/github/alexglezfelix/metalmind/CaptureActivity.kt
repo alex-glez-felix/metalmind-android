@@ -73,6 +73,7 @@ import io.github.alexglezfelix.metalmind.core.Capture
 import io.github.alexglezfelix.metalmind.core.CaptureResult
 import io.github.alexglezfelix.metalmind.core.CaptureTemplate
 import io.github.alexglezfelix.metalmind.core.LinkCompletion
+import io.github.alexglezfelix.metalmind.core.NewFile
 import io.github.alexglezfelix.metalmind.core.NoteName
 import io.github.alexglezfelix.metalmind.core.NoteTemplate
 import io.github.alexglezfelix.metalmind.core.SharedText
@@ -100,12 +101,17 @@ class CaptureActivity : ComponentActivity() {
         val shared = sharedText(intent)
         val voice = intent.action == ACTION_VOICE
         val fromHome = intent.getBooleanExtra(CaptureLaunch.EXTRA_FROM_HOME, false)
-        entry = CaptureEntry(shared, direct = !fromHome, template = intent.getStringExtra(CaptureLaunch.EXTRA_TEMPLATE).takeIf { fromHome })
+        entry = CaptureEntry(
+            shared,
+            direct = !fromHome,
+            template = intent.getStringExtra(CaptureLaunch.EXTRA_TEMPLATE).takeIf { fromHome },
+            newTemplate = intent.getStringExtra(CaptureLaunch.EXTRA_NEW_TEMPLATE).takeIf { fromHome },
+        )
         setContent {
             MetalmindTheme {
                 CaptureScreen(
                     settings = settings,
-                    draft = remember { CaptureDraft(applicationContext) },
+                    draft = remember { CaptureDraft(applicationContext, ofTemplate = entry.newTemplate != null) },
                     entry = entry,
                     startVoice = voice,
                     onHome = {
@@ -122,6 +128,12 @@ class CaptureActivity : ComponentActivity() {
     /** El widget o el tile, con esta captura ya abierta. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (entry.newTemplate != null) {
+            // Se pidió escribir una nota, y aquí se escribe una plantilla: queda de borrador.
+            startActivity(Intent(this, CaptureActivity::class.java).setAction(ACTION_CAPTURE))
+            finish()
+            return
+        }
         entry.askedAgain()
     }
 
@@ -152,10 +164,11 @@ class CaptureActivity : ComponentActivity() {
 /**
  * Cómo se llegó a la captura: con el texto de "Compartir con Metalmind"
  * ([shared]) o sin él, y directo ([direct]) o desde Inicio, donde se pudo
- * elegir ya una plantilla ([template]).
+ * elegir ya una plantilla ([template]). Con [newTemplate], lo que se escribe es
+ * la plantilla de ese nombre y no una nota.
  */
 @Stable
-private class CaptureEntry(val shared: String?, direct: Boolean, val template: String?) {
+private class CaptureEntry(val shared: String?, direct: Boolean, val template: String?, val newTemplate: String?) {
     val isShare: Boolean get() = shared != null
 
     var direct by mutableStateOf(direct)
@@ -183,6 +196,7 @@ private sealed interface Outcome {
     data class Saved(val name: String) : Outcome
     data class Failed(val message: String) : Outcome
     data object FolderLost : Outcome
+    data object TemplateTaken : Outcome
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -200,7 +214,10 @@ private fun CaptureScreen(
     var folder by remember { mutableStateOf(settings.folder) }
     // Los ajustes pueden haberla cambiado con la captura debajo.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { settings.folder?.let { folder = it } }
-    val initial = remember { entry.shared?.let(::Writing) ?: draft.load() }
+    val isTemplate = entry.newTemplate != null
+    val initial = remember {
+        entry.shared?.let(::Writing) ?: draft.load().let { if (isTemplate) it.copy(name = entry.newTemplate) else it }
+    }
     // Con el cursor al final, para seguir escribiendo después de lo compartido o del borrador.
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(initial.text, TextRange(initial.text.length)))
@@ -209,7 +226,7 @@ private fun CaptureScreen(
     // El nombre del archivo, si lo pidió una plantilla; si no, sale del texto.
     var noteName by rememberSaveable { mutableStateOf(initial.name) }
     var applied by rememberSaveable(stateSaver = appliedSaver) { mutableStateOf(null) }
-    if (text.isEmpty() && (noteName != null || applied != null)) {
+    if (text.isEmpty() && !isTemplate && (noteName != null || applied != null)) {
         // Se borró todo: es otra nota.
         SideEffect {
             noteName = null
@@ -274,7 +291,7 @@ private fun CaptureScreen(
     if (startVoice) LaunchedEffect(Unit) { voice.mic() }
 
     val away = rememberAway { stale ->
-        val idle = text.isBlank() && search.openNote == null && !voice.session.busy && voice.flow.step == VoiceStep.None
+        val idle = text.isBlank() && !isTemplate && search.openNote == null && !voice.session.busy && voice.flow.step == VoiceStep.None
         when {
             // Con dos paneles, una nota abierta taparía la captura que se pidió.
             entry.takeAsked() -> search.closeNotes()
@@ -381,7 +398,28 @@ private fun CaptureScreen(
         backToText = false
     }
 
+    // El nombre de la plantilla nueva se puede cambiar, si justo se tomó.
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    if (renaming) {
+        NewTemplateDialog(
+            index = tags,
+            folder = settings.templatesFolder,
+            onDone = {
+                renaming = false
+                noteName = it
+                backToText = true
+            },
+            onDismiss = {
+                renaming = false
+                backToText = true
+            },
+        )
+    }
+
     val savedFormat = stringResource(R.string.saved)
+    val templateSaved = stringResource(R.string.template_saved)
+    val templateTaken = stringResource(R.string.template_taken)
+    val changeName = stringResource(R.string.change_name)
     val writeErrorFormat = stringResource(R.string.error_write)
     val nameTakenFormat = stringResource(R.string.error_name_taken)
 
@@ -393,6 +431,12 @@ private fun CaptureScreen(
         scope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 try {
+                    if (isTemplate) {
+                        val templates = SafNoteFolder(context.contentResolver, current).subfolder(settings.templatesFolder)
+                        if (!NewFile.create(templates, name!!, NewFile.template(toSave))) return@withContext Outcome.TemplateTaken
+                        draft.saved(Writing(toSave))
+                        return@withContext Outcome.Saved(name)
+                    }
                     // Los audios ya están en `recordings/` desde que se dejó de grabar.
                     when (val r = Capture.save(SafNoteFolder(context.contentResolver, current), toSave, LocalDateTime.now(), name)) {
                         is CaptureResult.Saved -> {
@@ -419,9 +463,11 @@ private fun CaptureScreen(
                 is Outcome.Saved -> {
                     // La nota nueva, en la búsqueda (con dos paneles se ve enseguida).
                     search.refresh()
-                    val message = savedFormat.format(outcome.name)
-                    if (entry.isShare) {
-                        // Guardar devuelve a la app de donde se compartió.
+                    val message = (if (isTemplate) templateSaved else savedFormat).format(outcome.name)
+                    if (entry.isShare || isTemplate) {
+                        // Al cerrarse, la captura guarda lo que haya como borrador: ya no lo es.
+                        if (isTemplate) field = TextFieldValue()
+                        // Guardar devuelve a la app de donde se compartió, o a Inicio.
                         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                         onClose()
                         return@launch
@@ -434,6 +480,10 @@ private fun CaptureScreen(
                     }
                     keepDraft()
                     snackbar.showSnackbar(message, duration = SnackbarDuration.Short)
+                }
+                Outcome.TemplateTaken -> {
+                    val result = snackbar.showSnackbar(templateTaken, actionLabel = changeName, duration = SnackbarDuration.Long)
+                    if (result == SnackbarResult.ActionPerformed) renaming = true
                 }
                 is Outcome.Failed -> snackbar.showSnackbar(outcome.message, duration = SnackbarDuration.Long)
                 Outcome.FolderLost -> {
@@ -473,11 +523,13 @@ private fun CaptureScreen(
                             )
                         },
                         actions = {
-                            IconButton(onClick = { choosing = true }) {
-                                Icon(painterResource(R.drawable.ic_template), contentDescription = stringResource(R.string.template_choose))
+                            if (!isTemplate) {
+                                IconButton(onClick = { choosing = true }) {
+                                    Icon(painterResource(R.drawable.ic_template), contentDescription = stringResource(R.string.template_choose))
+                                }
                             }
                             // Con dos paneles la búsqueda ya está a la izquierda.
-                            VoiceButton(voice)
+                            if (!isTemplate) VoiceButton(voice)
                             if (showSearch) {
                                 IconButton(onClick = onSearch) {
                                     Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
@@ -506,6 +558,14 @@ private fun CaptureScreen(
                                     }
                                 }
                             }
+                            isTemplate -> {
+                                {
+                                    TemplateVariables { variable ->
+                                        val (start, end) = field.selection.min to field.selection.max
+                                        field = TextFieldValue(text.replaceRange(start, end, variable), TextRange(start + variable.length))
+                                    }
+                                }
+                            }
                             else -> null
                         },
                         onFormat = { field = it.apply(field) },
@@ -529,6 +589,7 @@ private fun CaptureScreen(
                     onSearch = onSearch,
                     onFormat = { field = it.apply(field) },
                     focus = captureFocus,
+                    placeholder = stringResource(if (isTemplate) R.string.template_placeholder else R.string.placeholder),
                     modifier = Modifier.padding(padding).fillMaxSize(),
                 )
             }
@@ -622,6 +683,7 @@ private fun CaptureField(
     onSave: () -> Unit,
     onSearch: () -> Unit,
     focus: FocusRequester,
+    placeholder: String,
     onFormat: (Format) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -633,7 +695,7 @@ private fun CaptureField(
     TextField(
         value = value,
         onValueChange = onValueChange,
-        placeholder = { Text(stringResource(R.string.placeholder)) },
+        placeholder = { Text(placeholder) },
         // Enter escribe un salto de línea, también en el teclado en pantalla; se
         // guarda con el botón o, con teclado físico, Ctrl+Enter. Ctrl+K abre
         // la búsqueda (con dos paneles, va a su campo); los atajos de formato,

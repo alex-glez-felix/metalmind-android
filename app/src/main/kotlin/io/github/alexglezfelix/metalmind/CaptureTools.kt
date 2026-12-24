@@ -166,6 +166,23 @@ fun LinkSuggestions(suggestions: List<LinkSuggestion>, onPick: (LinkSuggestion) 
     }
 }
 
+/** Las variables de una plantilla, para ponerlas de un toque donde está el cursor. */
+@Composable
+fun TemplateVariables(onPick: (String) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for ((label, variable) in listOf(
+            R.string.variable_title to "{{title}}",
+            R.string.variable_date to "{{date}}",
+            R.string.variable_time to "{{time}}",
+        )) {
+            SuggestionChip(onClick = { onPick(variable) }, label = { Text(stringResource(label)) })
+        }
+    }
+}
+
 /**
  * Lo que va sobre el teclado: las sugerencias, si las hay, y la barra de
  * formato; con [onSave], también el botón de guardar (ver [Panes.saveInToolbar]).
