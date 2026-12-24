@@ -72,13 +72,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.alexglezfelix.metalmind.core.Capture
 import io.github.alexglezfelix.metalmind.core.CaptureResult
 import io.github.alexglezfelix.metalmind.core.CaptureTemplate
-import io.github.alexglezfelix.metalmind.core.LinkCompletion
 import io.github.alexglezfelix.metalmind.core.NewFile
 import io.github.alexglezfelix.metalmind.core.NoteName
 import io.github.alexglezfelix.metalmind.core.NoteTemplate
 import io.github.alexglezfelix.metalmind.core.SharedText
 import io.github.alexglezfelix.metalmind.core.StartScreen
-import io.github.alexglezfelix.metalmind.core.TagCompletion
 import io.github.alexglezfelix.metalmind.core.Transcript
 import io.github.alexglezfelix.metalmind.core.VaultIndex
 import io.github.alexglezfelix.metalmind.core.Writing
@@ -269,12 +267,7 @@ private fun CaptureScreen(
     val pins = rememberPins(current)
     val tags = search.index ?: VaultIndex.EMPTY
     val captureFocus = remember { FocusRequester() }
-    val query = if (field.selection.collapsed) TagCompletion.at(text, field.selection.end) else null
-    val suggestions = remember(query, tags) { query?.let { tags.suggestions(it.prefix) }.orEmpty() }
-    val linkQuery = if (field.selection.collapsed) LinkCompletion.at(text, field.selection.end) else null
-    val links = remember(linkQuery, tags) { linkQuery?.let { tags.linkSuggestions(it.prefix) }.orEmpty() }
-    // Preparar las notas para `[[` fuera del hilo principal, antes de que se escriba.
-    LaunchedEffect(tags) { withContext(Dispatchers.Default) { tags.linkSuggestions("", 1) } }
+    val completions = rememberCompletions(field, tags) { field = it }
 
     // La nota de voz: lo transcrito va donde está el cursor.
     val voice = rememberVoiceCapture(
@@ -542,22 +535,7 @@ private fun CaptureScreen(
                 bottomBar = {
                     CaptureToolbar(
                         suggestions = when {
-                            linkQuery != null && links.isNotEmpty() -> {
-                                {
-                                    LinkSuggestions(links) { picked ->
-                                        val done = LinkCompletion.accept(text, linkQuery, picked.target)
-                                        field = TextFieldValue(done.text, TextRange(done.cursor))
-                                    }
-                                }
-                            }
-                            query != null && suggestions.isNotEmpty() -> {
-                                {
-                                    TagSuggestions(suggestions) { picked ->
-                                        val done = TagCompletion.accept(text, query, picked.name)
-                                        field = TextFieldValue(done.text, TextRange(done.cursor))
-                                    }
-                                }
-                            }
+                            completions != null -> completions
                             isTemplate -> {
                                 {
                                     TemplateVariables { variable ->

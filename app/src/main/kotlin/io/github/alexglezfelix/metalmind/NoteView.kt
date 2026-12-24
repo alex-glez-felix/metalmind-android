@@ -19,11 +19,14 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SuggestionChip
@@ -49,6 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.alexglezfelix.metalmind.core.Backlink
 import io.github.alexglezfelix.metalmind.core.Frontmatter
@@ -58,14 +62,16 @@ import io.github.alexglezfelix.metalmind.core.NoteDocument
 import io.github.alexglezfelix.metalmind.core.NoteMarkdown
 import io.github.alexglezfelix.metalmind.core.TagScanner
 import io.github.alexglezfelix.metalmind.core.TagSuggestion
+import io.github.alexglezfelix.metalmind.core.VaultIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Una nota del vault, solo para leer: el markdown renderizado por bloques (ver
+ * Una nota del vault para leer: el markdown renderizado por bloques (ver
  * [NoteMarkdown] y [NoteBlock]), con los `#tag`, los `[[links]]` y las URL
- * tocables. El texto se puede seleccionar para copiarlo.
+ * tocables. El texto se puede seleccionar para copiarlo. Si se permite modificar
+ * notas, un botón agrega texto al final ([AppendBar]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,6 +110,14 @@ fun NoteScreen(
     outline?.let { current ->
         if (headings.isNotEmpty()) NoteOutline(headings, current, ::goTo, onClose = { outline = null })
     }
+    val append = rememberAppendState(note)
+    // Lo que decía la nota al guardar: cuando diga otra cosa, a ver lo agregado.
+    var before by remember(note?.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(pieces) {
+        if (before == null || before == note?.text || pieces.isEmpty()) return@LaunchedEffect
+        before = null
+        list.showEnd(pieces.size)
+    }
     val headingMissing = stringResource(R.string.heading_missing)
     // `[[#Título]]` no sale de la nota; los demás links, sí.
     val followLink: (String) -> Unit = { target ->
@@ -135,6 +149,31 @@ fun NoteScreen(
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
+        floatingActionButton = {
+            if (append != null && !append.open) {
+                FloatingActionButton(
+                    onClick = {
+                        append.open = true
+                        append.asked = true
+                        scope.launch { list.showEnd(pieces.size) }
+                    },
+                ) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.append)) }
+            }
+        },
+        bottomBar = {
+            if (append != null && append.open && note != null) {
+                AppendBar(
+                    append,
+                    note.text,
+                    vault.index ?: VaultIndex.EMPTY,
+                    onDone = { message, saved ->
+                        if (saved) before = note.text
+                        vault.refresh()
+                        scope.launch { snackbar.showSnackbar(message, duration = if (saved) SnackbarDuration.Short else SnackbarDuration.Long) }
+                    },
+                )
+            }
+        },
     ) { padding ->
         if (note == null) {
             Text(
@@ -156,6 +195,8 @@ fun NoteScreen(
                 text = text,
                 images = remember(vault.images, note.path) { NoteImages(vault.images, note.path) },
                 links = links,
+                // Que el botón no tape el final.
+                bottom = if (append != null && !append.open) 88.dp else 8.dp,
                 onTag = onTag,
                 onOpen = onOpen,
             )
@@ -218,6 +259,7 @@ private fun NoteBody(
     text: NoteTextStyle,
     images: NoteImages,
     links: List<Backlink>?,
+    bottom: Dp,
     onTag: (String) -> Unit,
     onOpen: (String) -> Unit,
 ) {
@@ -225,7 +267,7 @@ private fun NoteBody(
     val noteClipboard = remember(clipboard) { NoteClipboard(clipboard) }
     CompositionLocalProvider(LocalClipboardManager provides noteClipboard) {
         SelectionContainer(Modifier.fillMaxSize()) {
-            LazyColumn(state = list, contentPadding = PaddingValues(horizontal = LocalReading.current.padding, vertical = 8.dp), modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = list, contentPadding = LocalReading.current.padding.let { PaddingValues(it, 8.dp, it, bottom) }, modifier = Modifier.fillMaxSize()) {
                 // Siempre está, aunque no haya tags: los bloques empiezan en el elemento 1.
                 item(contentType = "tags") { DisableSelection { NoteTags(tags, onTag) } }
                 items(pieces.size, contentType = { pieces[it].block::class }) { NoteBlock(pieces, it, text, images) }

@@ -14,83 +14,7 @@ class NoteWriterTest {
     @TempDir
     lateinit var dir: File
 
-    /** El proceso murió. No es una [IOException]: nadie la atrapa. */
-    private class Killed : Error()
-
-    /**
-     * El vault en memoria. Una nota abierta sigue siendo el mismo archivo
-     * aunque su nombre pase a otro, como en Linux. [before] corre antes de
-     * cada paso, y cada byte escrito es un paso.
-     */
-    private class Disk(var before: (step: Int) -> Unit = {}) : NoteFiles {
-        class Inode(var bytes: ByteArray)
-
-        val names = HashMap<String, Inode>()
-        var steps = 0
-
-        /** Cuántos pasos iban al cerrar la nota: reemplazarla hasta aquí tiene que notarse. */
-        var closedAt = 0
-
-        var text: String?
-            get() = names[NOTE]?.let { String(it.bytes) }
-            set(value) {
-                if (value == null) names.remove(NOTE) else names[NOTE] = Inode(value.toByteArray())
-            }
-
-        private fun step() = before(steps++)
-
-        override fun read(note: String): ByteArray? {
-            step()
-            return names[note]?.bytes?.copyOf()
-        }
-
-        override fun open(note: String): NoteHandle? {
-            step()
-            val inode = names[note] ?: return null
-            return object : NoteHandle {
-                override fun read(): ByteArray {
-                    step()
-                    return inode.bytes.copyOf()
-                }
-
-                override fun write(at: Int, bytes: ByteArray) {
-                    for ((i, b) in bytes.withIndex()) {
-                        step()
-                        if (at + i == inode.bytes.size) inode.bytes += b else inode.bytes[at + i] = b
-                    }
-                }
-
-                override fun truncate(size: Int) {
-                    step()
-                    inode.bytes = inode.bytes.copyOf(size)
-                }
-
-                override fun sync() = step()
-
-                override fun close() {
-                    closedAt = steps
-                }
-            }
-        }
-    }
-
-    /** Una anotación que también se corta, antes o después de cada cambio. */
-    private inner class Journal(private val disk: Disk) : EditJournal {
-        private val journal = FileEditJournal(dir)
-
-        private fun cut(change: () -> Unit) {
-            disk.before(disk.steps++)
-            change()
-            disk.before(disk.steps++)
-        }
-
-        override fun put(edit: PendingEdit) = cut { journal.put(edit) }
-        override fun get(note: String) = journal.get(note)
-        override fun all() = journal.all()
-        override fun remove(note: String) = cut { journal.remove(note) }
-    }
-
-    private fun writer(disk: Disk) = NoteWriter(disk, Journal(disk))
+    private fun writer(disk: Disk) = NoteWriter(disk, CutJournal(dir, disk))
 
     private fun line(note: String, line: Int, new: String) = NoteEdit.ReplaceLine(NoteVersion.of(note.toByteArray()), line, new)
 
@@ -259,7 +183,10 @@ class NoteWriterTest {
         val result = assertIs<SaveResult.Unresolved>(writer(disk).save(NOTE, NoteEdit.Append("b")))
         assertEquals("perdido", result.edit.text)
         assertEquals("a\n", disk.text)
-        writer(disk).discard(result.edit)
+        // La nota no es la de antes ni la de después: no se olvida sin más.
+        assertEquals(false, writer(disk).discard(result.edit))
+        assertEquals(1, writer(disk).unresolved().size)
+        writer(disk).forget(result.edit)
         assertEquals(SaveResult.Saved, writer(disk).save(NOTE, NoteEdit.Append("b")))
     }
 
@@ -282,7 +209,10 @@ class NoteWriterTest {
         assertTrue(partial("abXd", "abcd", "abXYZ"))
         assertTrue(partial("abcdE", "abcd", "abcdEF"))
         assertTrue(partial("aXcd", "abcd", "aX"))
-        for (other in listOf("abcd", "abXYZ", "abZd", "abc", "abcdZ", "")) assertTrue(!partial(other, "abcd", "abXYZ"), other)
+        // Creciendo, lo del final va primero: todo lo de antes, y detrás lo nuevo.
+        assertTrue(partial("abcdZ", "abcd", "abXYZ"))
+        assertTrue(partial("abXdZ", "abcd", "abXYZ"))
+        for (other in listOf("abcd", "abXYZ", "abZd", "abc", "abcdQ", "abcdZZ", "")) assertTrue(!partial(other, "abcd", "abXYZ"), other)
     }
 
     @Test
@@ -302,7 +232,121 @@ class NoteWriterTest {
         journal.remove("content://ñ")
     }
 
-    private companion object {
-        const val NOTE = "nota"
+    @Test
+    fun `sin espacio, la nota queda entera, se corte donde se corte`() {
+        val note = "a\nb\nimportante\n"
+        for (edit in listOf(line(note, 0, "un renglón nuevo y mucho más largo que antes"), NoteEdit.Append("agregado"), line(note, 1, "bb"))) {
+            val after = applied(note, edit)
+            for (capacity in note.toByteArray().size until after.toByteArray().size) {
+                clean()
+                val disk = Disk().apply {
+                    text = note
+                    this.capacity = capacity
+                }
+                val writer = writer(disk)
+                val result = assertIs<SaveResult.Unfinished>(writer.save(NOTE, edit), "$capacity")
+                assertEquals(note, disk.text, "con $capacity")
+                assertEquals(Recovery.NotApplied, writer.recover(result.edit))
+                // Y con espacio otra vez, se puede.
+                writer.discard(result.edit)
+                disk.capacity = Int.MAX_VALUE
+                assertEquals(SaveResult.Saved, writer.save(NOTE, edit))
+                assertEquals(after, disk.text)
+            }
+        }
+    }
+
+    @Test
+    fun `fallar, volver a fallar y morir en cualquier paso deja siempre algo que se reconoce`() {
+        for ((note, edit) in cases) {
+            val after = applied(note, edit)
+            val random = kotlin.random.Random(9)
+            repeat(3_000) { round ->
+                clean()
+                val disk = Disk().apply { text = note }
+                repeat(random.nextInt(1, 5)) { life ->
+                    disk.steps = 0
+                    val fail = random.nextInt(0, 40).let { it..it + listOf(0, 1, 5, 30).random(random) }
+                    val die = random.nextInt(0, 90)
+                    disk.before = { if (it == die) throw Killed() else if (it in fail) throw IOException("EIO") }
+                    try {
+                        val writer = writer(disk)
+                        if (life == 0) writer.save(NOTE, edit)
+                        writer.unresolved().forEach { if (random.nextBoolean()) writer.recover(it) else writer.discard(it) }
+                    } catch (_: Killed) {
+                    } catch (_: IOException) {
+                    }
+                }
+                disk.before = {}
+                val writer = writer(disk)
+                val results = writer.unresolved().map { writer.recover(it) }
+                assertTrue(results.all { it == Recovery.Saved || it == Recovery.NotApplied }, "ronda $round: $results <${disk.text}>")
+                assertTrue(disk.text == note || disk.text == after, "ronda $round: <${disk.text}>")
+            }
+        }
+    }
+
+    @Test
+    fun `tras un cierre, lo que otro equipo deshizo a medias no se toma por escritura a medias`() {
+        fun left(before: String, after: String, now: String): Pair<Recovery, String?> {
+            clean()
+            FileEditJournal(dir).put(PendingEdit(NOTE, "", before.toByteArray(), after.toByteArray()))
+            val disk = Disk().apply { text = now }
+            return writer(disk).run { recover(unresolved().single()) } to disk.text
+        }
+        for (now in listOf("- [ ] a\n- [x] b\n", "- [x] a\n- [ ] b\n")) {
+            assertEquals(Recovery.Changed to now, left("- [ ] a\n- [ ] b\n", "- [x] a\n- [x] b\n", now))
+        }
+        // Un renglón partido, uno repetido o uno que falta no los deja nadie más.
+        assertEquals(Recovery.Saved to "UNO\nDOS\n", left("uno\ndos\n", "UNO\nDOS\n", "UNo\ndos\n"))
+        assertEquals(Recovery.Saved to "a\r\nb\r\n\r\nc", left("a\r\n", "a\r\nb\r\n\r\nc", "a\r\nb\r\n\r"))
+        assertTrue(!NoteWriter.isWhole("a\na\n".toByteArray(), "a\nb\n".toByteArray(), "b\na\n".toByteArray()))
+    }
+
+    @Test
+    fun `si solo falla quitar la anotación, la nota está guardada`() {
+        var stuck = true
+        val journal = object : EditJournal by FileEditJournal(dir) {
+            override fun remove(note: String) = if (stuck) throw IOException("EIO") else FileEditJournal(dir).remove(note)
+        }
+        val disk = Disk().apply { text = "a\n" }
+        val writer = NoteWriter(disk, journal)
+        assertEquals(SaveResult.Saved, writer.save(NOTE, NoteEdit.Append("b")))
+        assertEquals("a\nb\n", disk.text)
+        // Ya se dijo: no hay nada que resolver, ni que devolver.
+        assertEquals(emptyList(), writer.unresolved())
+        assertEquals(SaveResult.Saved, writer.save(NOTE, NoteEdit.Append("c")))
+        stuck = false
+        assertEquals(emptyList(), writer.unresolved())
+        assertEquals("a\nb\nc\n", disk.text)
+        assertEquals(emptyList(), dir.listFiles().orEmpty().toList())
+    }
+
+    @Test
+    fun `olvidar una edición a medias devuelve la nota, y si no se puede no la olvida`() {
+        for ((note, edit) in cases) {
+            var cut = 0
+            while (true) {
+                clean()
+                val disk = Disk { if (it == cut) throw Killed() }.apply { text = note }
+                if (runCatching { writer(disk).save(NOTE, edit) }.exceptionOrNull() !is Killed) break
+                disk.before = {}
+                val left = disk.text
+                val writer = writer(disk)
+                val pending = writer.unresolved().singleOrNull()
+                // También si quedó entera y no se llegó a saber.
+                if (pending != null && left != note) {
+                    // El almacenamiento no responde.
+                    disk.before = { throw IOException("no responde") }
+                    assertFailsWith<IOException> { writer.discard(pending) }
+                    assertEquals(1, writer.unresolved().size, "corte $cut")
+                    disk.before = {}
+                    writer.discard(pending)
+                    assertEquals(note, disk.text, "corte $cut")
+                    assertEquals(0, writer.unresolved().size)
+                }
+                cut++
+            }
+        }
     }
 }

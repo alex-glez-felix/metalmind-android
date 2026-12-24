@@ -93,16 +93,21 @@ enum class Recovery {
  * 1. se lee la nota y se aplica la edición a lo recién leído;
  * 2. se anota en [journal] lo de antes y lo de después;
  * 3. se abre una sola vez y se comprueba, por ahí mismo, que siga igual;
- * 4. se escribe solo desde donde cambia, y se baja a disco;
+ * 4. se escribe solo desde donde cambia, y se baja a disco; lo que crece, primero;
  * 5. se vuelve a leer por su nombre. Si dice lo que debe, se borra la anotación.
  *
  * Usa el disco: fuera del hilo principal.
  */
 class NoteWriter(private val files: NoteFiles, private val journal: EditJournal) {
-    /** @throws IOException si no se pudo ni empezar; la nota no se tocó. */
+    /**
+     * [onSaved] corre con la edición ya comprobada en la nota y todavía
+     * anotada: si la app muere ahí, al recuperar vuelve a correr.
+     *
+     * @throws IOException si no se pudo ni empezar; la nota no se tocó.
+     */
     @Synchronized
-    fun save(note: String, edit: NoteEdit): SaveResult {
-        journal.get(note)?.let { if (recover(it) != Recovery.Saved) return SaveResult.Unresolved(it) }
+    fun save(note: String, edit: NoteEdit, onSaved: () -> Unit = {}): SaveResult {
+        pending(note)?.let { if (recover(it) != Recovery.Saved) return SaveResult.Unresolved(it) }
         // Agregar vale en cualquier versión: si cambió justo ahora, se intenta sobre la nueva.
         repeat(ATTEMPTS) {
             val before = files.read(note) ?: return SaveResult.Gone
@@ -114,11 +119,14 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
             }
             val pending = PendingEdit(note, edit.text, before, after)
             journal.put(pending)
+            done -= note
+            started[note] = pending
             try {
                 when (overwrite(note, before, after)) {
                     Overwrite.Written -> {
                         if (files.read(note)?.contentEquals(after) != true) return SaveResult.Unfinished(pending, null)
-                        journal.remove(note)
+                        onSaved()
+                        finish(pending)
                         return SaveResult.Saved
                     }
                     Overwrite.Gone -> {
@@ -137,68 +145,222 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
 
     /** Las ediciones que no se sabe si terminaron. */
     @Synchronized
-    fun unresolved(): List<PendingEdit> = journal.all()
+    fun unresolved(): List<PendingEdit> = journal.all().filterNot(::isDone)
+
+    private fun pending(note: String) = journal.get(note)?.takeUnless(::isDone)
+
+    /** Las que quedaron en su nota, comprobadas y dichas, y que no se pudieron quitar de [journal]. */
+    private val done = HashMap<String, PendingEdit>()
+
+    /** La nota ya tiene [edit]: que falle quitar la anotación no la hace menos guardada. */
+    private fun finish(edit: PendingEdit) {
+        started -= edit.note
+        done[edit.note] = edit
+        isDone(edit)
+    }
+
+    /** Si solo falta quitar la anotación de [edit]; lo intenta otra vez. */
+    private fun isDone(edit: PendingEdit): Boolean {
+        val known = done[edit.note] ?: return false
+        if (!known.after.contentEquals(edit.after) || !known.before.contentEquals(edit.before)) return false
+        try {
+            journal.remove(edit.note)
+            done -= edit.note
+        } catch (_: IOException) {
+            // La próxima vez.
+        }
+        return true
+    }
 
     /**
      * Cómo quedó una edición sin terminar. Solo escribe si la nota es una
      * mezcla exacta de lo de antes y lo de después, que es como la deja la app
-     * si muere a la mitad: entonces la completa.
+     * si muere a la mitad: entonces la completa o, si no se puede (sin
+     * espacio), la devuelve a como estaba.
      *
-     * @throws IOException si no se pudo leer o completar; sigue anotada.
+     * [onSaved], como en [save], si la nota tiene la edición; si no se da, el
+     * de quien la empezó ([own]).
+     *
+     * @throws IOException si no se pudo leer, completar ni devolver; sigue anotada.
      */
     @Synchronized
-    fun recover(edit: PendingEdit): Recovery {
+    fun recover(edit: PendingEdit, onSaved: (() -> Unit)? = null): Recovery {
         val now = files.read(edit.note)
-        if (now != null && isPartial(now, edit.before, edit.after)) overwrite(edit.note, now, edit.after)
+        if (now != null && isTorn(edit, now)) {
+            try {
+                overwrite(edit.note, now, edit.after)
+            } catch (e: IOException) {
+                try {
+                    putBefore(edit)
+                } catch (second: IOException) {
+                    e.addSuppressed(second)
+                    throw e
+                }
+            }
+        }
         val result = files.read(edit.note)
         return when {
             result == null -> Recovery.Gone
             result.contentEquals(edit.after) -> {
-                journal.remove(edit.note)
+                if (onSaved != null) onSaved() else owners.forEach { it(edit) }
+                finish(edit)
                 Recovery.Saved
             }
             result.contentEquals(edit.before) -> Recovery.NotApplied
+            isTorn(edit, result) -> throw IOException("la nota quedó a medias")
             else -> Recovery.Changed
         }
     }
 
-    /** Olvida una edición sin terminar, con lo que se había escrito. La nota queda como esté. */
+    /** Quienes guardan lo escrito, para que se enteren si otro recupera su edición y resulta que sí quedó. */
+    private val owners = ArrayList<(PendingEdit) -> Unit>()
+
     @Synchronized
-    fun discard(edit: PendingEdit) = journal.remove(edit.note)
+    fun own(onSaved: (PendingEdit) -> Unit) {
+        owners += onSaved
+    }
+
+    /**
+     * Olvida una edición sin terminar, y la nota vuelve a como estaba: si quedó
+     * a medias, o entera sin que se llegara a saber. `false` si la nota dice
+     * otra cosa: entonces no la toca, y sigue anotada, porque puede ser la única
+     * copia de lo que ya decía. Quien la guarde en otro lado, [forget].
+     *
+     * @throws IOException si no se pudo devolver; sigue anotada.
+     */
+    @Synchronized
+    fun discard(edit: PendingEdit): Boolean {
+        val now = files.read(edit.note)
+        if (now != null && !now.contentEquals(edit.before)) {
+            // Aquí no hay duda: se pidió que lo mío no quede.
+            if (!now.contentEquals(edit.after) && !isPartial(now, edit.before, edit.after)) return false
+            overwrite(edit.note, now, edit.before)
+            val left = files.read(edit.note)
+            if (left != null && !left.contentEquals(edit.before)) {
+                if (left.contentEquals(edit.after) || isPartial(left, edit.before, edit.after)) throw IOException("la nota quedó a medias")
+                return false
+            }
+        }
+        journal.remove(edit.note)
+        return true
+    }
+
+    /** Las que empezó este proceso: si quedaron a medias, fue aquí. */
+    private val started = HashMap<String, PendingEdit>()
+
+    /**
+     * Si [now] es lo que dejó [edit] a la mitad. Tras un cierre, una nota con
+     * renglones enteros de antes y de después, y sin que falte ninguno, también
+     * puede ser de otro equipo, que deshizo una parte: esa no se toca.
+     */
+    private fun isTorn(edit: PendingEdit, now: ByteArray): Boolean {
+        if (!isPartial(now, edit.before, edit.after)) return false
+        val here = started[edit.note]
+        val mine = here != null && here.before.contentEquals(edit.before) && here.after.contentEquals(edit.after)
+        return mine || grows(now, edit) || !isWhole(now, edit.before, edit.after)
+    }
+
+    /** Lo de antes, y detrás el principio de lo agregado. */
+    private fun grows(now: ByteArray, edit: PendingEdit) =
+        firstDifference(now, edit.before) == edit.before.size && firstDifference(now, edit.after) == now.size
+
+    /** Quita la anotación sin mirar la nota: lo que guardaba ya no hace falta, o está en otro lado. */
+    @Synchronized
+    fun forget(edit: PendingEdit) = journal.remove(edit.note)
+
+    /** Devuelve a como estaba una nota a medias. Las demás no las toca. */
+    private fun putBefore(edit: PendingEdit) {
+        val now = files.read(edit.note) ?: return
+        if (isTorn(edit, now)) overwrite(edit.note, now, edit.before)
+    }
 
     private enum class Overwrite { Written, Changed, Gone }
 
-    /** Pone [new] en la nota si todavía dice [expected]. */
+    /** Pone [new] en la nota si todavía dice [expected]. Si falla, intenta dejarla como estaba. */
     private fun overwrite(note: String, expected: ByteArray, new: ByteArray): Overwrite {
         val file = files.open(note) ?: return Overwrite.Gone
         file.use {
             if (!it.read().contentEquals(expected)) return Overwrite.Changed
-            val from = firstDifference(expected, new)
-            var to = new.size
-            // Del mismo largo, lo del final que no cambia tampoco se escribe: una casilla es un byte.
-            if (new.size == expected.size) while (to > from && new[to - 1] == expected[to - 1]) to--
-            if (to > from) it.write(from, new.copyOfRange(from, to))
-            // Al final: hasta aquí, lo viejo que sobra sigue en la nota y se reconoce.
-            if (new.size < expected.size) it.truncate(new.size)
-            it.sync()
+            try {
+                put(it, expected, new)
+            } catch (e: IOException) {
+                try {
+                    putBack(it, expected, new)
+                } catch (second: IOException) {
+                    // Sigue anotada, y se reconoce al recuperar.
+                    e.addSuppressed(second)
+                }
+                throw e
+            }
         }
         return Overwrite.Written
+    }
+
+    /**
+     * De [old] a [new], en un orden en el que no se pierde lo que ya había: lo
+     * que crece va primero, detrás de lo viejo. Si no hay espacio falla ahí,
+     * con todo lo de antes entero.
+     */
+    private fun put(file: NoteHandle, old: ByteArray, new: ByteArray) {
+        if (new.size > old.size) {
+            file.write(old.size, new.copyOfRange(old.size, new.size))
+            file.sync()
+        }
+        val from = firstDifference(old, new)
+        var to = minOf(old.size, new.size)
+        // Lo que sigue igual en su sitio tampoco se escribe: una casilla es un byte.
+        while (to > from && new[to - 1] == old[to - 1]) to--
+        if (to > from) file.write(from, new.copyOfRange(from, to))
+        // Al final: hasta aquí, lo viejo que sobra sigue en la nota y se reconoce.
+        if (new.size < old.size) file.truncate(new.size)
+        file.sync()
+    }
+
+    /** Lo que dejó [put] a medias vuelve a ser [old]; cualquier otra cosa no la escribió la app. */
+    private fun putBack(file: NoteHandle, old: ByteArray, new: ByteArray) {
+        val now = file.read()
+        if (!isPartial(now, old, new)) return
+        val from = firstDifference(now, old)
+        // Cabe: ese lugar ya era de la nota.
+        if (from < old.size) file.write(from, old.copyOfRange(from, old.size))
+        if (now.size > old.size) file.truncate(old.size)
+        file.sync()
     }
 
     companion object {
         private const val ATTEMPTS = 3
 
         /**
-         * Si [now] es [after] hasta algún punto y [before] desde ahí, sin ser
-         * ninguna de las dos: lo que deja [overwrite] cortado a la mitad.
+         * Si [now] pudo dejarla la app a la mitad, sin ser ninguna de las dos:
+         * cada byte es, en su sitio, el de [before] o el de [after]. No importa
+         * en qué orden: entre fallar, devolverla, morir y volver a empezar
+         * quedan pedazos de una y de otra en cualquier parte.
          */
         internal fun isPartial(now: ByteArray, before: ByteArray, after: ByteArray): Boolean {
             if (now.contentEquals(before) || now.contentEquals(after)) return false
-            val written = firstDifference(now, after)
-            // Más larga que antes, solo puede serlo por lo nuevo.
-            if (now.size > before.size) return written == now.size
-            if (now.size < before.size) return false
-            return (written until now.size).all { now[it] == before[it] }
+            if (now.size < minOf(before.size, after.size) || now.size > maxOf(before.size, after.size)) return false
+            return now.indices.all { i -> i < before.size && now[i] == before[i] || i < after.size && now[i] == after[i] }
+        }
+
+        /**
+         * Si [now] la pudo dejar alguien: cada renglón es uno de [before] o de
+         * [after], ni uno de más, están los que tienen las dos, y en su orden.
+         */
+        internal fun isWhole(now: ByteArray, before: ByteArray, after: ByteArray): Boolean {
+            // Cortada entre el `\r` y el `\n`.
+            if (now.lastOrNull() == '\r'.code.toByte()) return false
+            // Ni el BOM ni el salto hacen distinto un renglón.
+            fun lines(note: ByteArray) = String(note).removePrefix("\uFEFF").split('\n').map { it.removeSuffix("\r") }
+            val here = lines(now)
+            val sides = listOf(lines(before), lines(after))
+            val (old, new) = sides.map { side -> side.groupingBy { it }.eachCount() }
+            val count = here.groupingBy { it }.eachCount()
+            if (count.any { (line, n) -> n > maxOf(old[line] ?: 0, new[line] ?: 0) }) return false
+            if (old.any { (line, n) -> minOf(n, new[line] ?: 0) > (count[line] ?: 0) }) return false
+            return sides.all { side ->
+                val left = side.iterator()
+                here.filter(side.toHashSet()::contains).all { line -> left.asSequence().any { it == line } }
+            }
         }
 
         private fun firstDifference(a: ByteArray, b: ByteArray): Int {
