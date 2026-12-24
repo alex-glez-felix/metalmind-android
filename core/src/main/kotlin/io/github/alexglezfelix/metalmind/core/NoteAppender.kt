@@ -87,6 +87,8 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
         try {
             // Lo de una vez anterior que falló: pudo haber quedado en la nota.
             writer.unresolved().firstOrNull { it.note == note }?.let { before ->
+                // Ya se dijo que no se agregó, y se siguió escribiendo: la nota vuelve a como estaba y va todo de una vez.
+                if (before.text != text && text.startsWith(before.text) && writer.discard(before)) return@let
                 when (recover(before)) {
                     Recovery.Saved -> if (before.text == text) return AppendResult.Saved
                     Recovery.NotApplied -> release(before)
@@ -173,7 +175,7 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
     @Synchronized
     fun forget(interrupted: Interrupted) {
         // Primero la nota: si no se puede devolver a como estaba, no se olvida nada.
-        writer.unresolved().firstOrNull { it.note == interrupted.note }?.let(writer::discard)
+        writer.unresolved().firstOrNull { it.note == interrupted.note }?.let { if (!writer.discard(it)) writer.forget(it) }
         drafts.added(interrupted.note, interrupted.text)
     }
 
@@ -181,7 +183,8 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
 
     private fun release(edit: PendingEdit) {
         keep(edit.note, edit.text)
-        writer.discard(edit)
+        // Agregar solo escribe después de lo que había: aunque la nota diga otra cosa, aquí no hay nada suyo.
+        if (!writer.discard(edit)) writer.forget(edit)
     }
 
     companion object {
