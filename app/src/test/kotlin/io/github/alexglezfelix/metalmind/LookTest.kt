@@ -1,5 +1,6 @@
 package io.github.alexglezfelix.metalmind
 
+import androidx.compose.material3.contentColorFor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import io.github.alexglezfelix.metalmind.core.Themes
@@ -84,6 +85,16 @@ class LookTest {
         assertEquals(Color(0xFFFF8080), look("extends: metalmind-oscuro\nsyntax:\n  bold: \"#ff8080\"\n").note.bold)
         // El código de metalmind-claro no llega al mínimo (3.9): se oscurece un poco.
         assertNotEquals(Color(0xFFB35A00), light.note.inlineCode)
+    }
+
+    @Test
+    fun `lo que va sobre un panel o un menú lleva el color del texto`() {
+        for (look in listOf(dark, light)) {
+            val scheme = look.scheme
+            for (ground in listOf(scheme.background, scheme.surfaceContainerLow, scheme.surfaceContainer, scheme.surfaceContainerHigh, scheme.surfaceContainerHighest, scheme.secondaryContainer)) {
+                assertEquals(scheme.onSurface, scheme.contentColorFor(ground))
+            }
+        }
     }
 
     @Test

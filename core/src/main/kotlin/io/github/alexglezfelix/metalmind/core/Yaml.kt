@@ -77,7 +77,7 @@ internal class YamlNode private constructor(private val node: Node) {
                 Compose(settings).composeString(text.removePrefix("\uFEFF")).orElse(null)?.let(::YamlNode)
             } catch (e: MarkedYamlEngineException) {
                 val detail = e.problem ?: e.context
-                throw ConfigException(problem("YAML mal escrito: $detail", if (e.problemMark.isPresent) e.problemMark else e.contextMark))
+                throw ConfigException(problem("YAML mal escrito aquí o justo antes: revisa la sangría, las comillas y los corchetes ($detail)", if (e.problemMark.isPresent) e.problemMark else e.contextMark))
             } catch (e: YamlEngineException) {
                 throw ConfigException(ConfigProblem("YAML mal escrito: ${e.message}"))
             } catch (_: StackOverflowError) {

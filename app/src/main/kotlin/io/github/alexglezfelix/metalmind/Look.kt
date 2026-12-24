@@ -143,7 +143,10 @@ class Look(
                 onBackground = foreground,
                 surface = background,
                 onSurface = foreground,
-                surfaceVariant = raised,
+                // Material saca el color de lo que va encima buscando a qué fondo se
+                // parece: este y `errorContainer` no pueden ser iguales a los de paneles
+                // y menús, o su texto saldría atenuado o en rojo.
+                surfaceVariant = selected,
                 onSurfaceVariant = muted,
                 surfaceTint = accent,
                 // Los avisos de abajo, al revés que la pantalla para que se noten.
@@ -151,8 +154,8 @@ class Look(
                 inverseOnSurface = inverse,
                 error = error,
                 onError = Contrast.over(error, listOf(background, foreground)),
-                errorContainer = raised,
-                onErrorContainer = error,
+                errorContainer = error.copy(alpha = 0.2f).compositeOver(background),
+                onErrorContainer = foreground,
                 outline = ground("roles.border_strong"),
                 outlineVariant = ground("roles.border_subtle"),
                 scrim = Color.Black,
