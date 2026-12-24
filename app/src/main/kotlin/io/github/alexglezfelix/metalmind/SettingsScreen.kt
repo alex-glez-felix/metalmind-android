@@ -71,6 +71,8 @@ fun SettingsScreen(settings: VaultSettings, tree: Uri, onChangeFolder: () -> Uni
             HorizontalDivider(Modifier.padding(top = 8.dp))
             ThemeSettings()
             HorizontalDivider(Modifier.padding(top = 8.dp))
+            TextSettings()
+            HorizontalDivider(Modifier.padding(top = 8.dp))
             SectionTitle(stringResource(R.string.settings_start))
             Column(Modifier.selectableGroup()) {
                 for (screen in StartScreen.entries) {

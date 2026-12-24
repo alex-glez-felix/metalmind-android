@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.alexglezfelix.metalmind.core.ConfigProblem
+import io.github.alexglezfelix.metalmind.core.PhoneConfig
+import io.github.alexglezfelix.metalmind.core.Setting
 import io.github.alexglezfelix.metalmind.core.ThemeChoice
 import io.github.alexglezfelix.metalmind.core.Themes
 import kotlinx.coroutines.launch
@@ -68,7 +70,7 @@ fun ThemeSettings() {
         badFiles = problems
     }
     fun choose(choice: ThemeChoice) {
-        scope.launch { appearance.choose(choice) }
+        scope.launch { appearance.chooseTheme(choice) }
     }
 
     /** El tema que se está cambiando: `null`, el de siempre; si no, el de claro o el de oscuro. */
@@ -105,9 +107,10 @@ fun ThemeSettings() {
         ThemeRow(stringResource(R.string.theme_light), bySystem.light) { picking = LIGHT }
         ThemeRow(stringResource(R.string.theme_dark), bySystem.dark) { picking = DARK }
     }
+    SettingOrigin(state.theme) { scope.launch { appearance.chooseTheme(null) } }
     Problems((state.problems + badFiles).distinct())
     Text(
-        stringResource(R.string.theme_explain, Themes.FOLDER),
+        stringResource(R.string.theme_explain, Themes.FOLDER, PhoneConfig.FILE),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -139,7 +142,7 @@ fun ThemeSettings() {
     }
 }
 
-/** Avisa en [snackbar] si el tema elegido tiene algo mal; en Ajustes queda a la vista. */
+/** Avisa en [snackbar] si el tema elegido o el archivo de ajustes tienen algo mal; en Ajustes queda a la vista. */
 @Composable
 fun ThemeNotice(snackbar: SnackbarHostState) {
     val context = LocalContext.current
@@ -174,6 +177,23 @@ private fun ThemeRow(label: String, theme: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(label, style = MaterialTheme.typography.bodyLarge)
         Text(themeLabel(theme), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** De dónde sale un ajuste, si no es lo de fábrica, y cómo quitar lo elegido aquí. */
+@Composable
+fun SettingOrigin(setting: Setting<*>, onReset: () -> Unit) {
+    when (setting.origin) {
+        Setting.Origin.Factory -> Unit
+        Setting.Origin.File -> Text(
+            stringResource(R.string.setting_from_file, PhoneConfig.FILE),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        Setting.Origin.App -> TextButton(onClick = onReset, modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(stringResource(if (setting.file == null) R.string.setting_reset else R.string.setting_use_file))
+        }
     }
 }
 
