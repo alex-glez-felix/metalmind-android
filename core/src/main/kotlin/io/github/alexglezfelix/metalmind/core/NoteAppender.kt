@@ -161,11 +161,11 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
 
     /** Deja [text] de borrador en [note], sin perder lo que ya hubiera. */
     @Synchronized
-    fun keep(note: String, text: String) {
+    fun keep(note: String, text: String) = synchronized(drafts) {
         val draft = drafts.load(note)
         when {
             draft.isBlank() -> drafts.save(note, text)
-            text !in draft -> drafts.save(note, text.trimEnd('\n') + "\n" + draft)
+            !draft.hasLines(text) -> drafts.save(note, text.trimEnd('\n') + "\n" + draft)
         }
     }
 
@@ -178,15 +178,6 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
     }
 
     private fun recover(edit: PendingEdit): Recovery = writer.recover(edit) { drafts.added(edit.note, edit.text) }
-
-    /** Deja [text] de borrador en [note], sin perder lo que ya hubiera. */
-    private fun keep(note: String, text: String) = synchronized(drafts) {
-        val draft = drafts.load(note)
-        when {
-            draft.isBlank() -> drafts.save(note, text)
-            !draft.hasLines(text) -> drafts.save(note, text.trimEnd('\n') + "\n" + draft)
-        }
-    }
 
     private fun release(edit: PendingEdit) {
         keep(edit.note, edit.text)
