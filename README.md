@@ -216,7 +216,7 @@ Con git funciona igual: elige la carpeta del clon (por ejemplo, la de Termux o l
 
 - `app/src/main/cpp/`: el puente JNI con whisper.cpp. CMake baja la versión fijada (con su SHA-256) y compila ggml con una variante por cada familia de CPU ARM (dotprod, fp16, i8mm, SVE…); al arrancar se carga la mejor que tenga el teléfono. El código nativo se compila en Release (`-O3`) también en el APK debug: sin optimizar, whisper va unas 30 veces más lento (en el emulador, 199 s contra 7 s para 24 s de audio). CI lo comprueba. Whisper usa un hilo por núcleo sin contar los pequeños (`TranscribeThreads`), nunca más que los núcleos disponibles: con un hilo de más, cada paso espera al que no tiene núcleo y tarda decenas de veces más. Hace falta el NDK (`ndk;27.3.13750724`) y CMake 3.31.6 del SDK; Gradle los instala si faltan y aceptaste las licencias. Solo `arm64-v8a` (teléfonos) y `x86_64` (emulador).
 
-- Las fórmulas las compone RaTeX (`io.github.erweixin:ratex-android`), código nativo con las fuentes de KaTeX: suma unos 4 MB al APK. Corre en su propio hilo, con pila de sobra. `FormulasDeviceTest` (en un emulador o un teléfono, `./gradlew connectedDebugAndroidTest`) comprueba que compone las mismas fórmulas que el escritorio y que ninguna rota cierra la app; CI no la corre.
+- Las fórmulas las compone RaTeX (`io.github.erweixin:ratex-android`), código nativo con las fuentes de KaTeX: suma unos 5 MB al APK. Corre en su propio hilo, con pila de sobra. `FormulasDeviceTest` (en un emulador o un teléfono, `./gradlew connectedDebugAndroidTest`) comprueba que compone las mismas fórmulas que el escritorio y que ninguna rota cierra la app; CI no la corre.
 
 ### Probar la transcripción en el dispositivo
 
