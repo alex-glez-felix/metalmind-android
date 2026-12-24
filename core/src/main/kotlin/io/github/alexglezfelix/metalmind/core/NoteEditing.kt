@@ -147,20 +147,24 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     /**
      * Deshace una mezcla: la nota vuelve a como llegó y lo escrito, a borrador,
      * que ahora preguntará. Lo que se escribió después, que es [now] o el
-     * borrador que haya, va con lo demás. `false` si la nota ya es otra o no se
-     * pudo: entonces no cambia nada.
+     * borrador que haya, va con lo demás: [since] es de donde parte [now], que no
+     * es la mezcla si la pantalla todavía no la había leído. Con [version], va
+     * también el borrador que haya si no es ese, que es de otra pantalla.
+     * `false` si la nota ya es otra o no se pudo: entonces no cambia nada.
      */
     @Synchronized
-    fun undo(joined: Joined, now: String? = null): Boolean {
+    fun undo(joined: Joined, now: String? = null, since: ByteArray? = null, version: Long? = null): Boolean {
         val note = joined.draft.note
         val before = load(note)
-        val merged = NoteLines.of(joined.after)
+        val origin = NoteLines.of(since ?: before?.base?.takeIf { now == null } ?: joined.after)
         val newest = now ?: before?.text
         val mine = joined.draft.text
-        val text = if (newest == null || merged == null || newest == merged.text) mine else replay(merged, newest, mine)
+        val text = if (newest == null || origin == null || newest == origin.text) mine else replay(origin, newest, mine)
         val result = try {
             // Primero el borrador: si algo falla después, lo escrito está en los dos sitios.
-            store(NoteDraft(note, joined.draft.base, text, joined.draft.cursor, ask = true))
+            val draft = NoteDraft(note, joined.draft.base, text, joined.draft.cursor, ask = true)
+            val foreign = before != null && now != null && version != null && before.version != version
+            store(if (foreign) join(draft, before!!) else draft)
             writer.save(note, NoteEdit.Restore(NoteVersion.of(joined.after), joined.before))
         } catch (_: IOException) {
             SaveResult.Changed

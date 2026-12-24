@@ -185,6 +185,20 @@ class NoteOwnerTest {
     }
 
     @Test
+    fun `Separar no pisa el borrador de otra pantalla, ni quita lo que esta no había leído`() {
+        val disk = Disk().apply { text = "a\nb\nC\n" }
+        val editing = editing(disk)
+        val saved = assertIs<EditorResult.Saved>(editing.save(NoteDraft(NOTE, "a\nb\nc\n".toByteArray(), "A\nb\nc\n", 0)))
+        // Otra pantalla abre la nota ya mezclada y deja algo.
+        editing.keep(open(editing).typed("A\nde otra\nb\nC\n"))
+        // La primera siguió escribiendo sobre lo que mandó guardar, sin ver la mezcla.
+        assertTrue(editing.undo(assertNotNull(saved.joined), "A\nb\nmás\nc\n", since = "A\nb\nc\n".toByteArray(), version = 1))
+        assertEquals("a\nb\nC\n", disk.text)
+        val left = assertNotNull(editing.draft(NOTE)).text.split('\n')
+        for (line in listOf("A", "de otra", "b", "más", "c")) assertTrue(line in left, "falta $line en $left")
+    }
+
+    @Test
     fun `lo mío que ya estaba en la nota no se repite, aunque se siguiera escribiendo`() {
         // Se escribió la nota, la app murió antes de saberlo; otro equipo siguió, y aquí el borrador decía más.
         val disk = Disk().apply { text = "mio\na\nfuera\n" }
