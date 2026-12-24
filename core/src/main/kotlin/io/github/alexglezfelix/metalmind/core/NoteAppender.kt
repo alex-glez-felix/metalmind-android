@@ -182,8 +182,8 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
 
     private fun release(edit: PendingEdit) {
         keep(edit.note, edit.text)
-        // Agregar solo escribe después de lo que había: aunque la nota diga otra cosa, aquí no hay nada suyo.
-        if (!writer.discard(edit)) writer.forget(edit)
+        // Ya se vio cómo quedó la nota, y no es a medias.
+        writer.forget(edit)
     }
 
     companion object {
