@@ -1,0 +1,167 @@
+package io.github.alexglezfelix.metalmind
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.alexglezfelix.metalmind.core.Block
+import io.github.alexglezfelix.metalmind.core.Quote
+import io.github.alexglezfelix.metalmind.core.RichText
+
+/** Un bloque, o un pedazo de uno muy largo, para que solo se arme lo que se ve. */
+class NotePiece(val block: Block, val from: Int = 0, val to: Int = 0, val last: Boolean = true)
+
+/** Los bloques de una nota en pedazos: el código cada [CODE_CHUNK_LINES] líneas y las tablas cada [TABLE_CHUNK_ROWS] filas. */
+fun notePieces(blocks: List<Block>): List<NotePiece> = blocks.flatMap { block ->
+    when (block) {
+        is Block.Code -> pieces(block, block.code.count { it == '\n' } + 1, CODE_CHUNK_LINES)
+        is Block.Table -> pieces(block, block.rows.size, TABLE_CHUNK_ROWS)
+        else -> listOf(NotePiece(block))
+    }
+}
+
+private fun pieces(block: Block, count: Int, chunk: Int): List<NotePiece> =
+    if (count <= chunk) {
+        listOf(NotePiece(block, 0, count))
+    } else {
+        (0 until count step chunk).map { NotePiece(block, it, minOf(it + chunk, count), last = it + chunk >= count) }
+    }
+
+/** El bloque [index] de [pieces], con la separación del de arriba y dentro de sus citas y su lista. */
+@Composable
+fun NoteBlock(pieces: List<NotePiece>, index: Int, text: NoteTextStyle) {
+    val piece = pieces[index]
+    val block = piece.block
+    val quotes = block.frame.quotes
+    val before = pieces.getOrNull(index - 1)?.block
+    val after = pieces.getOrNull(index + 1)?.block
+    // Las citas que siguen de un bloque a otro no se cortan entre los dos.
+    val opened = shared(quotes, before?.frame?.quotes.orEmpty())
+    val closed = shared(quotes, after?.frame?.quotes.orEmpty())
+    val top = if (quotes.drop(opened).any { it.callout != null }) CALLOUT_EDGE else 0.dp
+    val bottom = if (quotes.drop(closed).any { it.callout != null }) CALLOUT_EDGE else 0.dp
+    val end = if (quotes.any { it.callout != null }) CALLOUT_EDGE else 0.dp
+    // Dentro de una lista, alineado con el texto del elemento.
+    val body = MaterialTheme.typography.bodyLarge
+    val indent = with(LocalDensity.current) { (body.fontSize * listIndentEm(block.frame.level + 1)).toDp() }
+    Column(Modifier.fillMaxWidth()) {
+        val gap = if (before == null) 0.dp else gap(before, piece)
+        if (gap > 0.dp) Box(Modifier.fillMaxWidth().height(gap).quoteBars(quotes.take(opened), text.colors))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .quoteBars(quotes, text.colors)
+                .padding(start = QUOTE_STEP * quotes.size + if (block.frame.level > 0) indent else 0.dp, top = top, end = end, bottom = bottom),
+        ) {
+            val quoted = quotes.isNotEmpty() && quotes.last().callout == null
+            val color = if (quoted) text.colors.muted else text.colors.text
+            when (block) {
+                is Block.Paragraphs -> RichBlock(block.rich, body.copy(color = color), text)
+                is Block.Heading -> RichBlock(block.rich, headingStyle(block.level).copy(color = color), text)
+                is Block.CalloutTitle -> RichBlock(block.rich, body.copy(color = text.colors.link, fontWeight = FontWeight.Bold), text)
+                is Block.Code -> CodeBlock(piece, text)
+                is Block.Math -> MathSource(block.latex, text)
+                is Block.Table -> NoteTable(block.header, block.rows.subList(piece.from, piece.to), block.aligns, text)
+                is Block.Rule -> HorizontalDivider(Modifier.padding(vertical = 8.dp), color = text.colors.muted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RichBlock(rich: RichText, style: TextStyle, text: NoteTextStyle) {
+    val content = remember(rich, style, text) { text.annotate(rich, style) }
+    Text(content, style = style)
+}
+
+@Composable
+private fun headingStyle(level: Int): TextStyle {
+    val type = MaterialTheme.typography
+    val style = when (level) {
+        1 -> type.headlineSmall
+        2 -> type.titleLarge
+        3 -> type.titleMedium.copy(fontSize = type.bodyLarge.fontSize * 1.12f)
+        else -> type.bodyLarge
+    }
+    return style.copy(fontWeight = FontWeight.Bold)
+}
+
+/** Una fórmula como está escrita. */
+@Composable
+private fun MathSource(latex: String, text: NoteTextStyle) {
+    Text("$$\n$latex\n$$$LINE_SEPARATOR", style = monospace(), color = text.colors.muted)
+}
+
+@Composable
+private fun CodeBlock(piece: NotePiece, text: NoteTextStyle) {
+    val block = piece.block as Block.Code
+    val code = remember(piece) { block.code.split('\n').subList(piece.from, piece.to).joinToString("\n") }
+    Box(Modifier.fillMaxWidth().background(text.colors.code, RoundedCornerShape(8.dp))) {
+        Box(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp)) {
+            Text(code + LINE_SEPARATOR, style = monospace(), softWrap = false)
+        }
+    }
+}
+
+@Composable
+private fun monospace() = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+
+/** Cuánto se separa [piece] de [before]. Las líneas en blanco de la nota junto a un bloque no se ven: esto las reemplaza. */
+private fun gap(before: Block, piece: NotePiece): Dp {
+    val block = piece.block
+    return when {
+        // Pedazos del mismo bloque, o un texto largo cortado en dos.
+        before === block -> if (block is Block.Table) 8.dp else 0.dp
+        before is Block.Paragraphs && block is Block.Paragraphs && before.frame == block.frame -> 0.dp
+        block is Block.Heading -> if (block.level <= 2) 22.dp else 16.dp
+        before is Block.Heading -> 6.dp
+        before is Block.CalloutTitle -> 4.dp
+        else -> 10.dp
+    }
+}
+
+/** Cuántas citas de [a], de fuera hacia dentro, son también de [b]. */
+private fun shared(a: List<Quote>, b: List<Quote>): Int = a.zip(b).takeWhile { (x, y) -> x.id == y.id }.size
+
+private fun Modifier.quoteBars(quotes: List<Quote>, colors: NoteColors): Modifier = if (quotes.isEmpty()) {
+    this
+} else {
+    drawBehind {
+        quotes.forEachIndexed { n, quote ->
+            val x = (QUOTE_STEP * n).toPx()
+            val color = if (quote.callout == null) colors.muted.copy(alpha = 0.5f) else colors.link
+            if (quote.callout != null) tint(color, x)
+            drawRect(color, Offset(x, 0f), Size(QUOTE_BAR.toPx(), size.height))
+        }
+    }
+}
+
+private fun DrawScope.tint(color: Color, x: Float) =
+    drawRect(color.copy(alpha = 0.10f), Offset(x, 0f), Size(size.width - x, size.height))
+
+private val QUOTE_STEP = 14.dp
+private val QUOTE_BAR = 3.dp
+private val CALLOUT_EDGE = 8.dp
+private const val CODE_CHUNK_LINES = 200

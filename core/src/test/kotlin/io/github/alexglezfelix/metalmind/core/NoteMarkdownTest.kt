@@ -1,34 +1,59 @@
 package io.github.alexglezfelix.metalmind.core
 
-import io.github.alexglezfelix.metalmind.core.NoteMarkdown.Style
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class NoteMarkdownTest {
-    private fun render(text: String) = NoteMarkdown.render(text)
+    private fun parse(md: String) = NoteMarkdown.parse(md)
 
-    private fun text(md: String) = render(md).text
+    /** Los textos de un bloque, celda por celda en una tabla. */
+    private fun texts(block: Block): List<RichText> = when (block) {
+        is Block.Paragraphs -> listOf(block.rich)
+        is Block.Heading -> listOf(block.rich)
+        is Block.CalloutTitle -> listOf(block.rich)
+        is Block.Table -> block.header + block.rows.flatten()
+        is Block.Code, is Block.Math, is Block.Rule -> emptyList()
+    }
+
+    private fun texts(md: String) = parse(md).blocks.flatMap(::texts)
+
+    /** Todo lo que se lee, con un salto de línea entre bloques. */
+    private fun text(md: String) = parse(md).blocks.joinToString("\n") { block ->
+        when (block) {
+            is Block.Code -> block.code
+            is Block.Math -> "$$${block.latex}$$"
+            is Block.Rule -> "───"
+            else -> texts(block).joinToString("|") { it.text }
+        }
+    }
 
     /** Lo que lleva [style], como texto. */
-    private fun styled(md: String, style: Style): List<String> {
-        val r = render(md)
-        return r.spans.filterIsInstance<NoteMarkdown.Styled>().filter { it.style == style }
-            .map { r.text.substring(it.start, it.end) }
+    private fun styled(md: String, style: TextStyle): List<String> = texts(md).flatMap { rich ->
+        rich.spans.filterIsInstance<Styled>().filter { it.style == style }.map { rich.text.substring(it.start, it.end) }
     }
 
     /** Los spans tocables como `texto -> destino`. */
-    private fun links(md: String): List<String> {
-        val r = render(md)
-        return r.spans.mapNotNull {
-            val shown = r.text.substring(it.start, it.end)
+    private fun links(md: String): List<String> = texts(md).flatMap { rich ->
+        rich.spans.mapNotNull {
+            val shown = rich.text.substring(it.start, it.end)
             when (it) {
-                is NoteMarkdown.Tag -> "$shown -> tag:${it.name}"
-                is NoteMarkdown.Link -> "$shown -> nota:${it.target}"
-                is NoteMarkdown.Url -> "$shown -> ${it.url}"
-                is NoteMarkdown.Styled -> null
+                is TagSpan -> "$shown -> tag:${it.name}"
+                is NoteLink -> "$shown -> nota:${it.target}"
+                is WebLink -> "$shown -> ${it.url}"
+                is Styled, is TaskBox, is MathSpan -> null
             }
         }
     }
+
+    private fun indents(md: String) = texts(md).flatMap { it.indents }
+
+    private inline fun <reified T : Block> blocks(md: String): List<T> = parse(md).blocks.filterIsInstance<T>()
+
+    /** El tipo de cada cita en la que está cada bloque. */
+    private fun quotes(md: String) = parse(md).blocks.map { block -> block.frame.quotes.map { it.callout ?: ">" } }
+
+    private fun formulas(md: String) = texts(md).flatMap { it.spans }.filterIsInstance<MathSpan>().map { it.latex }
 
     @Test
     fun `sin frontmatter ni líneas en blanco al principio o al final`() {
@@ -40,8 +65,9 @@ class NoteMarkdownTest {
     @Test
     fun `encabezados sin los numerales`() {
         assertEquals("Título\nSub\nC#\n#tag", text("# Título\n### Sub ###\n## C#\n#tag"))
-        assertEquals(listOf("Título"), styled("# Título\ntexto", Style.Heading1))
-        assertEquals(listOf("Sub"), styled("### Sub ###", Style.Heading3))
+        assertEquals(listOf(1, 3, 2), blocks<Block.Heading>("# Título\n### Sub ###\n## C#\n#tag").map { it.level })
+        // Sin texto no hay encabezado que ver.
+        assertEquals("a\nb", text("a\n##\nb"))
         assertEquals(listOf("#tag -> tag:tag"), links("## C#\n#tag"))
     }
 
@@ -49,18 +75,18 @@ class NoteMarkdownTest {
     fun `negrita, cursiva, tachado y resaltado sin marcas`() {
         val md = "**negrita** y *cursiva* y _otra_ y ***las dos*** y ~~no~~ y ==ojo=="
         assertEquals("negrita y cursiva y otra y las dos y no y ojo", text(md))
-        assertEquals(listOf("negrita", "las dos"), styled(md, Style.Bold))
-        assertEquals(listOf("cursiva", "otra", "las dos"), styled(md, Style.Italic))
-        assertEquals(listOf("no"), styled(md, Style.Strike))
-        assertEquals(listOf("ojo"), styled(md, Style.Highlight))
+        assertEquals(listOf("negrita", "las dos"), styled(md, TextStyle.Bold))
+        assertEquals(listOf("cursiva", "otra", "las dos"), styled(md, TextStyle.Italic))
+        assertEquals(listOf("no"), styled(md, TextStyle.Strike))
+        assertEquals(listOf("ojo"), styled(md, TextStyle.Highlight))
     }
 
     @Test
     fun `énfasis anidado`() {
         val md = "**bold *it* más**"
         assertEquals("bold it más", text(md))
-        assertEquals(listOf("it"), styled(md, Style.Italic))
-        assertEquals(listOf("bold it más"), styled(md, Style.Bold))
+        assertEquals(listOf("it"), styled(md, TextStyle.Italic))
+        assertEquals(listOf("bold it más"), styled(md, TextStyle.Bold))
     }
 
     @Test
@@ -82,7 +108,7 @@ class NoteMarkdownTest {
     fun `código en línea sin marcar lo de dentro`() {
         val md = "usa `**x** #tag` y ``a ` b``"
         assertEquals("usa **x** #tag y a ` b", text(md))
-        assertEquals(listOf("**x** #tag", "a ` b"), styled(md, Style.Code))
+        assertEquals(listOf("**x** #tag", "a ` b"), styled(md, TextStyle.Code))
         assertEquals(emptyList(), links(md))
         assertEquals("un ` suelto", text("un ` suelto"))
     }
@@ -90,53 +116,75 @@ class NoteMarkdownTest {
     @Test
     fun `un asterisco dentro de código no cierra la cursiva`() {
         assertEquals("a * b", text("*a `*` b*"))
-        assertEquals(listOf("a * b"), styled("*a `*` b*", Style.Italic))
+        assertEquals(listOf("a * b"), styled("*a `*` b*", TextStyle.Italic))
     }
 
     @Test
     fun `bloques de código sin las vallas`() {
         val md = "antes\n```kotlin\nval x = **1** // #no\n```\ndespués"
         assertEquals("antes\nval x = **1** // #no\ndespués", text(md))
-        assertEquals(listOf("val x = **1** // #no"), styled(md, Style.CodeBlock))
+        assertEquals(listOf("val x = **1** // #no"), blocks<Block.Code>(md).map { it.code })
         assertEquals(emptyList(), links(md))
     }
 
     @Test
     fun `una valla sin cerrar llega al final`() {
         assertEquals("a\n# no es título\n~~~", text("a\n~~~~\n# no es título\n~~~"))
-        assertEquals(emptyList(), styled("~~~~\n# x\n~~~", Style.Heading1))
+        assertEquals(emptyList(), blocks<Block.Heading>("~~~~\n# x\n~~~"))
+        assertEquals("x", text("```\nx\n\n\n"))
     }
 
     @Test
     fun `listas con viñeta, numeradas y de tareas`() {
         val md = "- uno\n  * dos\n    + tres\n1. primero\n10) décimo\n- [ ] pendiente\n- [x] hecha\n* [X] también"
         assertEquals("• uno\n◦ dos\n• tres\n1. primero\n10) décimo\n☐ pendiente\n☑ hecha\n☑ también", text(md))
-        val r = render(md)
-        assertEquals(listOf(1, 2, 3, 1, 1, 1, 1, 1), r.indents.map { it.level })
-        assertEquals(listOf(2, 2, 2, 3, 4, 2, 2, 2), r.indents.map { it.hanging })
+        assertEquals(listOf(1, 2, 3, 1, 1, 1, 1, 1), indents(md).map { it.level })
+        assertEquals(listOf("• ", "◦ ", "• ", "1. ", "10) ", "☐ ", "☑ ", "☑ "), indents(md).map { it.marker })
+        val boxes = texts(md).flatMap { it.spans }.filterIsInstance<TaskBox>()
+        assertEquals(listOf(false, true, true), boxes.map { it.checked })
+        assertEquals(listOf("hecha", "también"), styled(md, TextStyle.Done))
     }
 
     @Test
     fun `el texto de una lista también lleva formato`() {
         val md = "- **ojo** con #tag"
         assertEquals("• ojo con #tag", text(md))
-        assertEquals(listOf("ojo"), styled(md, Style.Bold))
+        assertEquals(listOf("ojo"), styled(md, TextStyle.Bold))
         assertEquals(listOf("#tag -> tag:tag"), links(md))
     }
 
     @Test
     fun `citas y callouts`() {
-        val md = "> dijo *algo*\n>> anidada\n> [!warning] Cuidado\n> [!tip]"
-        assertEquals("▎ dijo algo\n▎ ▎ anidada\n▎ Cuidado\n▎ Tip", text(md))
-        assertEquals(listOf("▎ dijo algo", "▎ ▎ anidada", "▎ Cuidado", "▎ Tip"), styled(md, Style.Quote))
-        assertEquals(listOf("Cuidado", "Tip"), styled(md, Style.Bold))
-        assertEquals(listOf(2, 4, 2, 2), render(md).indents.map { it.hanging })
-        assertEquals(listOf(0, 0, 0, 0), render(md).indents.map { it.level })
+        val md = "> dijo *algo*\n>> anidada\n> [!warning] Cuidado\n> con esto\n\n> [!tip]\nfuera"
+        assertEquals("dijo algo\nanidada\nCuidado\ncon esto\nTip\nfuera", text(md))
+        assertEquals(
+            listOf(listOf(">"), listOf(">", ">"), listOf("warning"), listOf("warning"), listOf("tip"), emptyList()),
+            quotes(md),
+        )
+        // El título y lo de dentro son del mismo callout; el que sigue es otro.
+        val ids = parse(md).blocks.mapNotNull { it.frame.quotes.firstOrNull()?.id }
+        assertEquals(ids[2], ids[3])
+        assertEquals(5 - 2, ids.toSet().size)
+    }
+
+    @Test
+    fun `un callout dentro de otro y una lista dentro`() {
+        val md = "> [!note]- Uno\n> > [!TIP|ancho]\n> > - a\n> >   - b\n> fin"
+        assertEquals("Uno\nTIP\n• a\n◦ b\nfin", text(md))
+        assertEquals(
+            listOf(listOf("note"), listOf("note", "tip"), listOf("note", "tip"), listOf("note")),
+            quotes(md),
+        )
+    }
+
+    @Test
+    fun `miles de citas anidadas se quedan en ocho`() {
+        assertEquals(8, parse(">".repeat(5000) + " x").blocks.single().frame.quotes.size)
     }
 
     @Test
     fun `líneas horizontales`() {
-        assertEquals(listOf("─".repeat(24), "─".repeat(24), "─".repeat(24)), styled("a\n\n---\n* * *\n___", Style.Rule))
+        assertEquals("a\n───\n───\n───", text("a\n\n---\n* * *\n___"))
         assertEquals("a --- b", text("a --- b"))
     }
 
@@ -154,7 +202,7 @@ class NoteMarkdownTest {
     fun `un wikilink no se rompe con el énfasis de alrededor`() {
         val md = "*mira [[a_b_c]]*"
         assertEquals("mira a_b_c", text(md))
-        assertEquals(listOf("mira a_b_c"), styled(md, Style.Italic))
+        assertEquals(listOf("mira a_b_c"), styled(md, TextStyle.Italic))
         assertEquals(listOf("a_b_c -> nota:a_b_c"), links(md))
     }
 
@@ -162,7 +210,7 @@ class NoteMarkdownTest {
     fun `links de markdown a la web y a otras notas`() {
         val md = "[la **doc**](https://ejemplo.org/a_(b)) y [nota](carpeta/Otra%20nota.md#sec) y [ancla](#sec)"
         assertEquals("la doc y nota y ancla", text(md))
-        assertEquals(listOf("doc"), styled(md, Style.Bold))
+        assertEquals(listOf("doc"), styled(md, TextStyle.Bold))
         assertEquals(
             listOf("la doc -> https://ejemplo.org/a_(b)", "nota -> nota:carpeta/Otra nota.md"),
             links(md),
@@ -178,7 +226,7 @@ class NoteMarkdownTest {
     fun `imágenes como su texto alternativo`() {
         val md = "![un gato](gato.png) ![](fotos/perro.jpg)"
         assertEquals("un gato perro.jpg", text(md))
-        assertEquals(listOf("un gato", "perro.jpg"), styled(md, Style.Italic))
+        assertEquals(listOf("un gato", "perro.jpg"), styled(md, TextStyle.Italic))
         assertEquals(emptyList(), links(md))
     }
 
@@ -213,33 +261,89 @@ class NoteMarkdownTest {
     }
 
     @Test
-    fun `fórmulas tal cual`() {
+    fun `fórmulas sin tocar lo de dentro`() {
         val md = "si \$a*b\$ y \$c*d\$ entonces \$\\{x\\}\$ y \$\$e_1 * e_2\$\$, cuesta \$5 o *\$6*"
         assertEquals("si \$a*b\$ y \$c*d\$ entonces \$\\{x\\}\$ y \$\$e_1 * e_2\$\$, cuesta \$5 o \$6", text(md))
-        assertEquals(listOf("\$6"), styled(md, Style.Italic))
-        assertEquals("\$\$\n*a*\n\$\$\nb", text("\$\$\n*a*\n\$\$\n*b*"))
+        assertEquals(listOf("a*b", "c*d", "\\{x\\}", "e_1 * e_2"), formulas(md))
+        assertEquals(listOf("\$6"), styled(md, TextStyle.Italic))
+    }
+
+    @Test
+    fun `los precios no son fórmulas`() {
+        for (md in listOf("\$20 y \$30", "de \$20 a \$30, o \$ 5", "\$5, \$10 y \$15.", "| \$20 | \$30 |", "US\$ 4 y US\$ 5", "a \\\$x\\\$ b")) {
+            assertEquals(emptyList(), formulas(md), md)
+            assertEquals(md.replace("\\\$", "\$"), text(md), md)
+        }
+        assertEquals(listOf("x + 1"), formulas("vale \$x + 1\$ y cuesta \$20"))
+    }
+
+    @Test
+    fun `fórmulas en bloque`() {
+        assertEquals(listOf("*a*\nb"), blocks<Block.Math>("\$\$\n*a*\nb\n\$\$\n*c*").map { it.latex })
+        assertEquals("a\n\$\$x^2\$\$\nb", text("a\n\n\$\$ x^2 \$\$\n\nb"))
+        assertEquals(listOf("x\n+ y"), blocks<Block.Math>("> \$\$\n> x\n> + y\n> \$\$").map { it.latex })
+        assertEquals(1, blocks<Block.Math>("- a\n  \$\$x\$\$").single().frame.level)
+        // Lo que sigue al cierre es texto.
+        assertEquals("\$\$x\$\$\ny ya", text("\$\$\nx\n\$\$ y ya"))
+    }
+
+    @Test
+    fun `una fórmula en bloque sin cerrar no se lleva la nota`() {
+        assertEquals("\$\$\nx\nTítulo\nb", text("\$\$\nx\n# Título\n**b**"))
+        assertEquals("\$\$\nx\nfuera", text("> \$\$\n> x\nfuera"))
+        assertEquals("\$\$\$\$", text("\$\$\$\$"))
     }
 
     @Test
     fun `bloques de código en listas y citas`() {
-        val md = "1. Paso\n    ```bash\n    rm *.tmp # borra *todo*\n    ```\n2. Otro"
-        assertEquals("1. Paso\nrm *.tmp # borra *todo*\n2. Otro", text(md))
-        assertEquals(listOf("rm *.tmp # borra *todo*"), styled(md, Style.CodeBlock))
-        assertEquals(listOf(1, 1, 1), render(md).indents.map { it.level })
+        val md = "1. Paso\n    ```bash\n    rm *.tmp # borra *todo*\n      x\n    ```\n2. Otro"
+        assertEquals("1. Paso\nrm *.tmp # borra *todo*\n  x\n2. Otro", text(md))
+        val code = blocks<Block.Code>(md).single()
+        assertEquals("bash", code.language)
+        assertEquals(1, code.frame.level)
 
         val quote = "> [!example]\n> ```python\n> x = a*b*c\n> ```\n> fin"
-        assertEquals("▎ Example\n▎ x = a*b*c\n▎ fin", text(quote))
-        assertEquals(listOf("x = a*b*c"), styled(quote, Style.CodeBlock))
+        assertEquals("Example\nx = a*b*c\nfin", text(quote))
+        assertEquals(listOf("example"), quotes(quote).distinct().single())
         assertEquals("\tx", text("\t```\n\t\tx\n\t```"))
     }
 
     @Test
+    fun `un elemento de lista puede empezar con código`() {
+        assertEquals("• \nx\n• b", text("- ```js\n  x\n  ```\n- b"))
+    }
+
+    @Test
+    fun `los mayores que de un bloque de código no son citas`() {
+        assertEquals("> hola\n>> eco", text("```\n> hola\n>> eco\n```"))
+        assertEquals("> hola", text("> ```\n> > hola\n> ```"))
+        // La cita que se acaba cierra el bloque.
+        assertEquals("a\nb", text("> ```\n> a\nb"))
+    }
+
+    @Test
     fun `listas anidadas con tab o con cuatro espacios`() {
-        assertEquals(listOf(1, 2, 3), render("- a\n\t- b\n\t\t- c").indents.map { it.level })
+        assertEquals(listOf(1, 2, 3), indents("- a\n\t- b\n\t\t- c").map { it.level })
         assertEquals("• a\n◦ b\n• c", text("- a\n\t- b\n\t\t- c"))
-        assertEquals(listOf(1, 2, 1), render("- a\n    - b\n- c").indents.map { it.level })
+        assertEquals(listOf(1, 2, 1), indents("- a\n    - b\n- c").map { it.level })
         // Un párrafo sin sangría termina la lista: la siguiente vuelve al primer nivel.
-        assertEquals(listOf(1, 1), render("  - a\ntexto\n- b").indents.map { it.level })
+        assertEquals(listOf(1, 1), indents("  - a\ntexto\n- b").map { it.level })
+    }
+
+    @Test
+    fun `otra línea del mismo elemento va alineada con él`() {
+        val md = "- a\n  sigue\n  1. b\n     también\n\n  y a\nfuera"
+        assertEquals("• a\nsigue\n1. b\ntambién\n\ny a\nfuera", text(md))
+        assertEquals(
+            listOf("1 • ", "1 • +", "2 1. ", "2 1. +", "1 • +"),
+            indents(md).map { "${it.level} ${it.marker}" + if (it.continued) "+" else "" },
+        )
+    }
+
+    @Test
+    fun `casillas marcadas con cualquier cosa y viñeta vacía`() {
+        assertEquals("☑ a\n☑ b\n☐ c\n• ", text("- [-] a\n- [✅] b\n1. [ ] c\n-"))
+        assertEquals("• [x](y", text("- [x](y"))
     }
 
     @Test
@@ -258,24 +362,17 @@ class NoteMarkdownTest {
     @Test
     fun `el título del callout lleva formato y links`() {
         val md = "> [!note] Título con [[nota]] y **negrita**"
-        assertEquals("▎ Título con nota y negrita", text(md))
+        assertEquals("Título con nota y negrita", text(md))
         assertEquals(listOf("nota -> nota:nota"), links(md))
     }
 
     @Test
-    fun `tablas tal cual en monoespaciada`() {
-        val md = "| a | **b** |\n|---|---|\n| #tag | [[x]] |"
-        assertEquals(md, text(md))
-        assertEquals(md.split('\n'), styled(md, Style.Table))
-        assertEquals(listOf("#tag -> tag:tag", "[[x]] -> nota:x"), links(md))
-    }
-
-    @Test
     fun `los spans no se salen del texto`() {
-        for (md in listOf("**a**\n\n", "- [ ] x\n", "```\nx\n", "> a\n\n", "[[a]]\n\n\n", "#t\n")) {
-            val r = render(md)
-            for (s in r.spans) assert(s.start < s.end && s.end <= r.text.length) { "$md: $s" }
-            for (i in r.indents) assert(i.start <= i.end && i.end <= r.text.length) { "$md: $i" }
+        for (md in listOf("**a**\n\n", "- [ ] x\n", "```\nx\n", "> a\n\n", "[[a]]\n\n\n", "#t\n", "|a|\n|-|\n|**b**|", "\$x\$ %%\ny")) {
+            for (r in texts(md)) {
+                for (s in r.spans) assertTrue(s.start < s.end && s.end <= r.text.length, "$md: $s")
+                for (i in r.indents) assertTrue(i.start <= i.end && i.end <= r.text.length, "$md: $i")
+            }
         }
     }
 
@@ -284,9 +381,9 @@ class NoteMarkdownTest {
         // Con 5000 `[` seguidos, NoteMarkdown se llamaba a sí mismo una vez por
         // cada uno y la vista de la nota cerraba la app con StackOverflowError.
         val links = "[".repeat(5000) + "x" + "](y)".repeat(5000)
-        assert(render(links).text.isNotEmpty())
+        assertTrue(text(links).isNotEmpty())
         val emphasis = "*_".repeat(5000) + "x" + "_*".repeat(5000)
-        assert(render(emphasis).text.contains('x'))
+        assertTrue(text(emphasis).contains('x'))
         // Por dentro del límite, igual que siempre.
         assertEquals("a", text("[".repeat(10) + "a" + "](b.md)".repeat(10)))
     }

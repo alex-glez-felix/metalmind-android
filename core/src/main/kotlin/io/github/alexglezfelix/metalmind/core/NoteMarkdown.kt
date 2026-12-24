@@ -2,317 +2,505 @@ package io.github.alexglezfelix.metalmind.core
 
 /**
  * El cuerpo de una nota listo para leer: el markdown de todos los días sin
- * sus marcas, como la vista de lectura de Obsidian, pero en un solo texto que
- * se puede seleccionar.
+ * sus marcas, como la vista de lectura de Obsidian, en bloques.
  *
  * - Encabezados, negrita, cursiva, tachado, `==resaltado==`, código en línea
  *   y bloques de código (sin las líneas de ```` ``` ````).
- * - Listas con viñeta, numeradas y de tareas (`☐`/`☑`), y citas (también los
- *   callouts `> [!nota]`), con su sangría.
+ * - Listas con viñeta, numeradas y de tareas, y citas (también los callouts
+ *   `> [!nota]`), anidadas.
+ * - Tablas GFM, con las reglas de Metalmind (`metalmind-syntax/src/table`).
  * - `#tag` y `[[link|alias]]` tocables, con las reglas de [TagScanner]; un
  *   `[texto](otra-nota.md)` también abre la nota. `[texto](https://…)`,
  *   `<https://…>` y las URL sueltas abren el navegador.
- * - Comentarios `%% %%` ocultos. Líneas horizontales como una raya.
- * - Las tablas, las fórmulas y el HTML quedan tal cual (las tablas, en
- *   monoespaciada para que las columnas se alineen).
+ * - Comentarios `%% %%` ocultos.
+ * - Fórmulas `$…$` y `$$…$$`, con las reglas de Metalmind (`math.rs`), sin tocar
+ *   lo de dentro. El HTML queda tal cual.
  *
  * Cada línea del cuerpo es una línea del resultado (salvo las de las vallas
- * de código y los comentarios), sin juntar las de un mismo párrafo.
+ * de código y los comentarios), sin juntar las de un mismo párrafo. Lo que no
+ * cierra o está a medias se queda como texto: nunca falla.
  */
 object NoteMarkdown {
-    enum class Style { Bold, Italic, Strike, Highlight, Code, CodeBlock, Table, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Quote, Marker, Rule }
+    fun parse(text: String): NoteDocument = Parser(text).run()
 
-    sealed interface Span {
-        val start: Int
-        val end: Int
+    private class Fence(val marker: Char, val len: Int, val language: String)
+
+    /** Un elemento de lista abierto: la columna de su viñeta, y la viñeta que se ve. */
+    private class Item(val column: Int, val marker: String)
+
+    /** Un tramo donde ya se buscó algo sin encontrarlo: no hace falta volver a recorrerlo. */
+    private class Miss(val from: Int, val to: Int) {
+        fun covers(from: Int, to: Int) = from >= this.from && to <= this.to
     }
 
-    /** Un estilo de [start] a [end] (sin incluir) en [Rendered.text]. */
-    data class Styled(override val start: Int, override val end: Int, val style: Style) : Span
+    private class Parser(val src: String) {
+        private val blocks = ArrayList<Block>()
 
-    /** Un `#tag`; [name] sin `#`. */
-    data class Tag(override val start: Int, override val end: Int, val name: String) : Span
+        /** El texto que se está armando; [flush] lo vuelve un bloque. */
+        private val out = StringBuilder()
+        private var spans = ArrayList<Span>()
+        private var indents = ArrayList<Indent>()
 
-    /** Un link a otra nota del vault; [target] como lo resuelve [VaultIndex.resolve]. */
-    data class Link(override val start: Int, override val end: Int, val target: String) : Span
-
-    /** Un link a fuera del vault (`https:`, `mailto:`…). */
-    data class Url(override val start: Int, override val end: Int, val url: String) : Span
-
-    /**
-     * Una línea con sangría: [level] niveles de lista, y [hanging] caracteres
-     * de viñeta o de barra de cita (`• `, `12. `, `▎ `) que las líneas que
-     * siguen al ajustarse no repiten.
-     */
-    data class Indent(val start: Int, val end: Int, val level: Int, val hanging: Int)
-
-    data class Rendered(val text: String, val spans: List<Span>, val indents: List<Indent>)
-
-    fun render(text: String): Rendered = Renderer(text).run()
-
-    private class Fence(val marker: Char, val len: Int)
-
-    private class Renderer(val src: String) {
-        val out = StringBuilder()
-        val spans = mutableListOf<Span>()
-        val indents = mutableListOf<Indent>()
+        /** Cuántas líneas lleva [out], y si sigue a un bloque de texto que se cortó por largo. */
+        private var lineCount = 0
+        private var joined = false
 
         /** Los `#tag` y `[[links]]` de [TagScanner], por dónde empiezan en [src]. */
-        val markup: Map<Int, TagScanner.Markup> = TagScanner.markup(src).associateBy { it.start }
+        private val markup: Map<Int, TagScanner.Markup> = TagScanner.markup(src).associateBy { it.start }
 
-        fun run(): Rendered {
-            var at = Frontmatter.bodyStart(src)
-            // Sin las líneas en blanco del principio.
-            while (true) {
-                val end = lineEnd(at)
-                if (end >= src.length || src.substring(at, end).isNotBlank()) break
-                at = end + 1
+        /** Dónde empieza y termina (sin su `\r`) cada línea del cuerpo. */
+        private val starts: IntArray
+        private val ends: IntArray
+
+        init {
+            val at = ArrayList<Int>()
+            val to = ArrayList<Int>()
+            var i = Frontmatter.bodyStart(src)
+            while (i <= src.length) {
+                val end = src.indexOf('\n', i).let { if (it < 0) src.length else it }
+                at += i
+                to += if (end > i && src[end - 1] == '\r') end - 1 else end
+                i = end + 1
             }
-            while (at <= src.length) {
-                val end = lineEnd(at)
-                val line = src.substring(at, end).removeSuffix("\r")
-                line(at, at + line.length)
-                at = end + 1
-            }
-            while (out.endsWith("\n")) out.setLength(out.length - 1)
-            val n = out.length
-            return Rendered(
-                out.toString(),
-                spans.mapNotNull { clip(it, n) },
-                indents.filter { it.start < n }.map { if (it.end > n) it.copy(end = n) else it },
-            )
+            starts = at.toIntArray()
+            ends = to.toIntArray()
         }
 
-        private fun lineEnd(at: Int) = src.indexOf('\n', at).let { if (it < 0) src.length else it }
-
-        /** Un bloque de código abierto: su valla, y en cuántas citas y con qué sangría empezó. */
-        private inner class OpenFence(val fence: Fence, val quotes: Int, val indent: Int, val level: Int)
-
-        private var fence: OpenFence? = null
-
-        /** Dentro de un comentario `%%` que viene de una línea anterior. */
-        private var comment = false
-
-        /** Dentro de una fórmula `$$` de varias líneas. */
-        private var mathBlock = false
+        /** Las citas abiertas y, para cada una (y para fuera de todas), sus listas abiertas. */
+        private val quotes = ArrayList<Quote>()
+        private val lists = arrayListOf(ArrayList<Item>())
+        private var quoteIds = 0
 
         /** Un `%%` de esta línea que no cierra en ella. */
         private var commentOpened = false
 
-        /** Las columnas de las viñetas de las listas abiertas, de fuera hacia dentro. */
-        private val listColumns = mutableListOf<Int>()
+        /** Dentro de una celda: `<br>` es un salto de línea y `\|` una barra, también en código. */
+        private var inCell = false
 
-        private fun line(from: Int, to: Int) {
-            if (comment) {
-                val close = src.indexOf("%%", from)
-                if (close < 0 || close >= to) return
-                comment = false
-                // Lo que sigue al cierre se ve, como texto.
-                if (src.substring(close + 2, to).isNotBlank()) {
-                    val mark = out.length
-                    commentOpened = false
-                    inline(indentation(close + 2, to).second, to)
-                    finishLine(mark, 0, 0, quote = false)
-                    comment = commentOpened
-                    dropIfCommentOnly(mark)
-                }
-                return
+        fun run(): NoteDocument {
+            var i = 0
+            while (i < starts.size) i = line(i)
+            flush()
+            return NoteDocument(blocks)
+        }
+
+        // --- Bloques ---
+
+        /** Lee el bloque que empieza en la línea [i] y devuelve la línea que sigue. */
+        private fun line(i: Int): Int {
+            enterLine(i)
+            val to = ends[i]
+            val (depth, at) = quotePrefix(starts[i], to)
+            enterQuotes(depth)
+            val (indent, content) = indentation(at, to)
+            if (src.substring(content, to).isBlank()) {
+                blankLine()
+                return i + 1
             }
-            if (mathBlock) {
-                out.append(src, from, to).append('\n')
-                if (src.substring(from, to).contains("$$")) mathBlock = false
-                return
+            openingFence(content, to)?.let { return code(i, it, depth, indent, listLevel(indent)) }
+            mathBlock(i, depth, content, listLevel(indent))?.let { return it }
+            if (RULE.matches(src.substring(at, to))) {
+                add(Block.Rule(frame()))
+                return i + 1
             }
-            val (quotes, afterQuotes) = quotes(from, to)
-            val (indent, content) = indentation(afterQuotes, to)
-            fence?.let { open ->
-                if (quotes >= open.quotes) {
-                    val stripped = src.substring(skipColumns(afterQuotes, to, open.indent), to)
-                    if (closes(open.fence, stripped)) {
-                        fence = null
-                    } else {
-                        codeLine(skipColumns(afterQuotes, to, open.indent), to, open.quotes, open.level)
-                    }
-                    return
-                }
-                // Una cita que se acaba cierra también el bloque que estaba en ella.
-                fence = null
+            table(i, depth, indent)?.let { return it }
+            itemWithFence(i, depth, at, to)?.let { return it }
+            if (!callout(content, to) && !heading(at, to)) textLine(at, to)
+            return afterComment(i)
+        }
+
+        private fun frame(level: Int = 0) = Frame(quotes.toList(), level)
+
+        /** Cuántas listas abiertas contienen algo con [indent] columnas de sangría. */
+        private fun listLevel(indent: Int) = if (indent > 0) lists.last().count { it.column < indent } else 0
+
+        /** Deja abiertas [depth] citas. */
+        private fun enterQuotes(depth: Int) {
+            if (depth == quotes.size) return
+            flush()
+            while (quotes.size > depth) {
+                quotes.removeAt(quotes.lastIndex)
+                lists.removeAt(lists.lastIndex)
             }
-            openingFence(src.substring(content, to))?.let {
-                val level = if (indent > 0) listColumns.count { c -> c < indent } else 0
-                fence = OpenFence(it, quotes, indent, level)
-                return
-            }
-            val trimmed = src.substring(content, to)
-            if (trimmed.startsWith("$$") && trimmed.indexOf("$$", 2) < 0) {
-                mathBlock = true
-                out.append(src, from, to).append('\n')
-                return
-            }
-            val mark = out.length
-            commentOpened = false
-            block(from, to)
-            if (commentOpened) {
-                comment = true
-                dropIfCommentOnly(mark)
+            while (quotes.size < depth) {
+                quotes += Quote(quoteIds++)
+                lists += ArrayList<Item>()
             }
         }
 
-        /** Quita la línea de [mark] en adelante si no quedó nada más que un comentario. */
-        private fun dropIfCommentOnly(mark: Int) {
-            if (out.substring(mark).replace("▎", "").isNotBlank()) return
-            out.setLength(mark)
-            spans.removeAll { it.start >= mark }
-            indents.removeAll { it.start >= mark }
+        /** El texto armado hasta aquí, que queda vacío. */
+        private fun take(): RichText {
+            var end = out.length
+            while (end > 0 && out[end - 1] == '\n') end--
+            val rich = RichText(out.substring(0, end), spans, indents)
+            out.setLength(0)
+            spans = ArrayList()
+            indents = ArrayList()
+            lineCount = 0
+            return rich
         }
 
-        /** Cuántos `>` abren la línea, y dónde sigue. */
-        private fun quotes(from: Int, to: Int): Pair<Int, Int> {
-            var at = from
-            var quotes = 0
+        /** Cierra el texto que se esté armando, sin las líneas en blanco del final. */
+        private fun flush() {
+            val rich = take()
+            if (rich.text.isNotEmpty()) blocks += Block.Paragraphs(rich, frame())
+            joined = false
+        }
+
+        private fun add(block: Block) {
+            flush()
+            blocks += block
+        }
+
+        /** Lo que [write] escribe, aparte del texto de alrededor. */
+        private inline fun capture(write: () -> Unit): RichText {
+            flush()
+            write()
+            return take()
+        }
+
+        /** Las líneas en blanco entre textos se ven; junto a otro bloque basta con su separación. */
+        private fun blankLine() {
+            if (out.isEmpty() && !joined) return
+            out.append('\n')
+            lineCount++
+        }
+
+        private fun code(i: Int, fence: Fence, depth: Int, indent: Int, level: Int): Int {
+            val lines = ArrayList<String>()
+            var closed = false
+            var j = i + 1
+            while (j < starts.size && !closed) {
+                // Solo las citas del bloque: otro `>` es del código. Una cita que
+                // se acaba cierra también el bloque que estaba en ella.
+                val (inside, at) = quotePrefix(starts[j], ends[j], depth)
+                if (inside < depth) break
+                val text = src.substring(skipColumns(at, ends[j], indent), ends[j])
+                closed = closes(fence, text)
+                if (!closed) lines += text
+                j++
+            }
+            if (!closed) while (lines.isNotEmpty() && lines.last().isBlank()) lines.removeAt(lines.lastIndex)
+            if (lines.isNotEmpty()) add(Block.Code(lines.joinToString("\n"), fence.language, frame(level)))
+            return j
+        }
+
+        /** `- ````: un elemento de lista que empieza con un bloque de código. */
+        private fun itemWithFence(i: Int, depth: Int, at: Int, to: Int): Int? {
+            val item = LIST_ITEM.matchAt(src.substring(at, to), 0) ?: return null
+            val content = at + item.range.last + 1
+            val fence = openingFence(content, to) ?: return null
+            textLine(at, content)
+            return code(i, fence, depth, content - at, lists.last().size)
+        }
+
+        /** Un `$$` que ya no cierra de aquí al final de la nota. */
+        private var mathUnclosed = false
+
+        /**
+         * `$$…$$` en sus propias líneas, o `null`. Sin cierre no es una fórmula: un
+         * `$$` suelto no se lleva el resto de la nota.
+         */
+        private fun mathBlock(i: Int, depth: Int, content: Int, level: Int): Int? {
+            if (!src.startsWith("$$", content)) return null
+            val latex = StringBuilder()
+            var from = content + 2
+            var j = i
             while (true) {
+                val close = displayClose(from, ends[j])
+                if (close >= 0) {
+                    val (_, rest) = indentation(close + 2, ends[j])
+                    // `$$x$$ y más texto` es una línea de texto con una fórmula.
+                    if (j == i && rest < ends[j]) return null
+                    latex.append(src, from, close)
+                    if (latex.isBlank()) return null
+                    add(Block.Math(latex.trim().toString(), frame(level)))
+                    enterLine(j)
+                    if (rest < ends[j]) textLine(rest, ends[j])
+                    return afterComment(j)
+                }
+                if (mathUnclosed) return null
+                latex.append(src, from, ends[j]).append('\n')
+                j++
+                if (j >= starts.size) {
+                    mathUnclosed = depth == 0
+                    return null
+                }
+                val (inside, at) = quotePrefix(starts[j], ends[j], depth)
+                if (inside < depth) return null
+                from = at
+            }
+        }
+
+        private fun callout(from: Int, to: Int): Boolean {
+            if (quotes.isEmpty() || src[from] != '[') return false
+            val m = CALLOUT.matchAt(src.substring(from, to), 0) ?: return false
+            val kind = m.groupValues[1].substringBefore('|').trim()
+            val title = m.groups[2]!!
+            val rich = capture {
+                if (title.value.isBlank()) {
+                    out.append(kind.replaceFirstChar { it.uppercase() })
+                } else {
+                    inline(from + title.range.first, from + title.range.last + 1)
+                }
+            }
+            // Aunque siga a otra línea de la cita, empieza una nueva.
+            quotes[quotes.lastIndex] = Quote(quoteIds++, kind.lowercase())
+            lists.last().clear()
+            add(Block.CalloutTitle(kind.lowercase(), rich, frame()))
+            return true
+        }
+
+        private fun heading(from: Int, to: Int): Boolean {
+            val line = src.substring(from, to)
+            val m = HEADING.matchAt(line, 0) ?: return false
+            val content = m.range.last + 1
+            // Los `#` del final (`## Título ##`) no se muestran.
+            val end = CLOSING_HASHES.find(line, content)?.range?.first ?: line.length
+            val rich = capture { inline(from + content, from + end) }
+            lists.last().clear()
+            if (rich.text.isNotBlank()) add(Block.Heading(m.groupValues[1].length, rich, frame()))
+            return true
+        }
+
+        /** Una línea de texto o de lista, desde donde terminan sus `>`. */
+        private fun textLine(from: Int, to: Int) {
+            // Un texto larguísimo va en varios bloques: solo se dibujan los que se ven.
+            if ((lineCount >= CHUNK_LINES || out.length >= CHUNK_CHARS) && !out.endsWith("\n\n")) {
+                flush()
+                joined = true
+            }
+            val lineStart = out.length
+            val line = src.substring(from, to)
+            if (line.trimStart().startsWith("|")) {
+                raw(from, to)
+                styled(lineStart, out.length, TextStyle.Raw)
+                endLine()
+                return
+            }
+            val open = lists.last()
+            var indent: Indent? = null
+            var at = from
+            var done = false
+            val item = LIST_ITEM.matchAt(line, 0)
+            if (item != null) {
+                val column = columns(item.groupValues[1])
+                while (open.isNotEmpty() && open.last().column >= column) open.removeAt(open.lastIndex)
+                val bullet = item.groupValues[2]
+                val task = item.groupValues[3]
+                val marker = when {
+                    task.isNotEmpty() -> if (task[1] == ' ') "☐ " else "☑ "
+                    bullet[0].isDigit() -> "$bullet "
+                    open.size % 2 == 0 -> "• "
+                    else -> "◦ "
+                }
+                open += Item(column, marker)
+                done = marker == "☑ "
+                out.append(marker)
+                styled(lineStart, out.length, TextStyle.Marker)
+                if (task.isNotEmpty()) spans += TaskBox(lineStart, lineStart + 1, done)
+                indent = Indent(lineStart, 0, open.size, marker)
+                at = from + item.range.last + 1
+            } else {
+                val (column, content) = indentation(from, to)
+                // Con sangría sigue el elemento que la contiene; sin ella, termina las listas.
+                while (open.isNotEmpty() && open.last().column >= column) open.removeAt(open.lastIndex)
+                if (open.isNotEmpty()) {
+                    indent = Indent(lineStart, 0, open.size, open.last().marker, continued = true)
+                    at = content
+                }
+            }
+            val textStart = out.length
+            inline(at, to)
+            if (done) styled(textStart, out.length, TextStyle.Done)
+            if (out.substring(lineStart).isBlank()) {
+                // No había más que un comentario.
+                out.setLength(lineStart)
+                spans.removeAll { it.start >= lineStart }
+                return
+            }
+            if (indent != null) indents += indent.copy(end = out.length)
+            endLine()
+        }
+
+        private fun endLine() {
+            out.append('\n')
+            lineCount++
+        }
+
+        /** La línea tras [i], saltando el comentario `%%` que haya quedado abierto en ella. */
+        private fun afterComment(i: Int): Int {
+            var at = i + 1
+            while (commentOpened) {
+                var close = -1
+                while (at < starts.size && close < 0) {
+                    close = indexOf("%%", starts[at], ends[at])
+                    if (close < 0) at++
+                }
+                commentOpened = false
+                if (close < 0) return starts.size
+                // Lo que sigue al cierre se ve, como texto.
+                enterLine(at)
+                val (_, rest) = indentation(close + 2, ends[at])
+                if (rest < ends[at]) textLine(rest, ends[at])
+                at++
+            }
+            return at
+        }
+
+        // --- Tablas ---
+
+        /** Una fila: dónde está cada celda, sin los espacios de los lados. */
+        private class Row(val quotes: Int, val from: IntArray, val to: IntArray) {
+            val size get() = from.size
+        }
+
+        /**
+         * La tabla que empieza en la línea [i]: un encabezado, la separadora
+         * (`|---|`) con tantas celdas como él, y las filas que sigan mientras
+         * tengan algún `|`, estén en la misma cita y no empiecen otro bloque.
+         */
+        private fun table(i: Int, depth: Int, indent: Int): Int? {
+            // La separadora primero: es lo que casi ninguna línea tiene debajo.
+            if (i + 1 >= starts.size || !SEPARATOR_CHARS.matches(src.substring(starts[i + 1], ends[i + 1]))) return null
+            val separator = row(i + 1)?.takeIf { it.quotes == depth } ?: return null
+            var aligns = (0 until separator.size).map { align(separator.from[it], separator.to[it]) ?: return null }
+            enterLine(i)
+            val header = row(i)?.takeIf { it.size == separator.size } ?: return null
+
+            val level = listLevel(indent)
+            if (indent == 0) lists.last().clear()
+            val head = cells(header)
+            val rows = ArrayList<List<RichText>>()
+            var j = i + 2
+            while (j < starts.size) {
+                enterLine(j)
+                val row = row(j)?.takeIf { it.quotes == depth } ?: break
+                rows += cells(row)
+                j++
+            }
+            val width = maxOf(head.size, rows.maxOfOrNull { it.size } ?: 0)
+            aligns = aligns + List(width - aligns.size) { Align.Start }
+            fun full(cells: List<RichText>) = cells + List(width - cells.size) { RichText("") }
+            add(Block.Table(full(head), rows.map(::full), aligns, frame(level)))
+            // Un `%%` sin cerrar en la última fila sigue debajo.
+            return afterComment(j - 1)
+        }
+
+        private fun cells(row: Row): List<RichText> = List(row.size) { n ->
+            capture {
+                commentOpened = false
+                inCell = true
+                inline(row.from[n], row.to[n])
+                inCell = false
+            }
+        }
+
+        private fun align(from: Int, to: Int): Align? {
+            val m = ALIGN.matchEntire(src.substring(from, to)) ?: return null
+            val left = m.groupValues[1].isNotEmpty()
+            val right = m.groupValues[2].isNotEmpty()
+            return if (right) (if (left) Align.Center else Align.End) else Align.Start
+        }
+
+        /** La línea [i] partida en celdas, o `null` si no tiene ningún `|` que las separe o empieza otro bloque. */
+        private fun row(i: Int): Row? {
+            val (depth, at) = quotePrefix(starts[i], ends[i])
+            val (_, start) = indentation(at, ends[i])
+            var end = ends[i]
+            while (end > start && isBlank(src[end - 1])) end--
+            if (indexOf("|", start, end) < 0 || openingFence(start, end) != null) return null
+            val line = src.substring(at, end)
+            if (HEADING.matchAt(line, 0) != null || LIST_ITEM.matchAt(line, 0) != null) return null
+            val pipes = pipes(start, end)
+            if (pipes.isEmpty()) return null
+            // Los `|` de los bordes no separan nada.
+            val leading = pipes.first() == start
+            val trailing = pipes.last() == end - 1 && !(leading && pipes.size == 1)
+            val from = pipes.mapTo(ArrayList()) { it + 1 }
+            val to = ArrayList(pipes)
+            if (leading) to.removeAt(0) else from.add(0, start)
+            if (trailing) from.removeAt(from.lastIndex) else to += end
+            for (n in from.indices) {
+                while (from[n] < to[n] && isBlank(src[from[n]])) from[n]++
+                while (to[n] > from[n] && isBlank(src[to[n] - 1])) to[n]--
+            }
+            return Row(depth, from.toIntArray(), to.toIntArray())
+        }
+
+        /** Los `|` que separan celdas: los escapados y los de código, fórmulas y `[[links|alias]]` no. */
+        private fun pipes(from: Int, to: Int): List<Int> {
+            val found = ArrayList<Int>()
+            var at = from
+            while (at < to) {
+                val link = markup[at]
+                when {
+                    link is TagScanner.Link && link.end <= to -> at = link.end
+                    src[at] == '|' -> found += at++
+                    src[at] == '\\' -> at += 2
+                    src[at] == '`' -> at = codeEnd(at, to)
+                    src[at] == '$' -> at = mathEnd(at, to) ?: (at + 1)
+                    else -> at++
+                }
+            }
+            return found
+        }
+
+        // --- Principio de línea ---
+
+        /** Cuántos `>` abren la línea, hasta [max], y dónde sigue. */
+        private fun quotePrefix(from: Int, to: Int, max: Int = MAX_QUOTES): Pair<Int, Int> {
+            var at = from
+            var depth = 0
+            while (depth < max) {
                 var i = at
                 while (i < to && i - at < 4 && src[i] == ' ') i++
-                if (i < to && src[i] == '>') {
-                    quotes++
-                    at = i + 1
-                    if (at < to && src[at] == ' ') at++
-                } else {
-                    return quotes to at
-                }
+                if (i >= to || src[i] != '>') break
+                depth++
+                at = i + 1
+                if (at < to && src[at] == ' ') at++
             }
+            return depth to at
         }
 
         /** Las columnas de espacio al principio (un tab cuenta 4), y dónde termina. */
         private fun indentation(from: Int, to: Int): Pair<Int, Int> {
-            var cols = 0
             var i = from
-            while (i < to && (src[i] == ' ' || src[i] == '\t')) {
-                cols += if (src[i] == '\t') 4 else 1
-                i++
-            }
-            return cols to i
+            while (i < to && isBlank(src[i])) i++
+            return columns(src.substring(from, i)) to i
         }
+
+        private fun columns(blanks: String) = blanks.sumOf { c -> if (c == '\t') TAB else 1 }
 
         /** Salta hasta [cols] columnas de espacio. */
         private fun skipColumns(from: Int, to: Int, cols: Int): Int {
             var left = cols
             var i = from
-            while (i < to && left > 0 && (src[i] == ' ' || src[i] == '\t')) {
-                left -= if (src[i] == '\t') 4 else 1
+            while (i < to && left > 0 && isBlank(src[i])) {
+                left -= if (src[i] == '\t') TAB else 1
                 i++
             }
             return i
         }
 
-        private fun codeLine(from: Int, to: Int, quotes: Int, level: Int) {
-            val lineStart = out.length
-            if (quotes > 0) {
-                out.append("▎ ".repeat(quotes))
-                styled(lineStart, out.length, Style.Marker)
-            }
-            val start = out.length
-            out.append(src, from, to)
-            styled(start, out.length, Style.CodeBlock)
-            if (level > 0 || quotes > 0) indents += Indent(lineStart, out.length, level, 2 * quotes)
-            out.append('\n')
+        private fun openingFence(from: Int, to: Int): Fence? {
+            if (from >= to) return null
+            val c = src[from]
+            if (c != '`' && c != '~') return null
+            var end = from
+            while (end < to && src[end] == c) end++
+            if (end - from < 3) return null
+            val info = src.substring(end, to).trim()
+            if (c == '`' && '`' in info) return null
+            return Fence(c, end - from, info.takeWhile { !it.isWhitespace() && it != '{' })
         }
 
-        private fun block(from: Int, to: Int) {
-            val line = src.substring(from, to)
-            if (line.isBlank()) {
-                out.append('\n')
-                return
-            }
-            if (RULE.matches(line)) {
-                val start = out.length
-                out.append("─".repeat(RULE_WIDTH))
-                styled(start, out.length, Style.Rule)
-                out.append('\n')
-                return
-            }
-            val lineStart = out.length
-            var at = from
-            var level = 0
-            var hanging = 0
-
-            // Citas: `>` y `> >`, con o sin espacio.
-            val (quotes, afterQuotes) = quotes(from, to)
-            at = afterQuotes
-            if (quotes > 0) {
-                val start = out.length
-                out.append("▎ ".repeat(quotes))
-                styled(start, out.length, Style.Marker)
-                hanging += 2 * quotes
-                CALLOUT.matchAt(src.substring(at, to), 0)?.let { m ->
-                    val s = out.length
-                    val title = m.groups[2]!!
-                    if (title.value.isBlank()) {
-                        out.append(m.groupValues[1].replaceFirstChar { it.uppercase() })
-                    } else {
-                        inline(at + title.range.first, at + title.range.last + 1)
-                    }
-                    styled(s, out.length, Style.Bold)
-                    finishLine(lineStart, level, hanging, quote = true)
-                    return
-                }
-            }
-
-            val rest = src.substring(at, to)
-            HEADING.matchAt(rest, 0)?.let { m ->
-                val hashes = m.groupValues[1].length
-                val contentStart = at + m.range.last + 1
-                var contentEnd = to
-                // Los `#` del final (`## Título ##`) no se muestran.
-                val trailing = Regex("[ \\t]+#+[ \\t]*$").find(src.substring(contentStart, to))
-                if (trailing != null) contentEnd = contentStart + trailing.range.first
-                val s = out.length
-                inline(contentStart, contentEnd.coerceAtLeast(contentStart))
-                styled(s, out.length, HEADINGS[hashes - 1])
-                finishLine(lineStart, level, hanging, quote = quotes > 0)
-                return
-            }
-
-            if (rest.trimStart().startsWith("|")) {
-                val s = out.length
-                raw(at, to)
-                styled(s, out.length, Style.Table)
-                finishLine(lineStart, level, hanging, quote = quotes > 0)
-                return
-            }
-
-            val item = LIST_ITEM.matchAt(rest, 0)
-            // Un párrafo sin sangría termina las listas.
-            if (item == null && rest.isNotEmpty() && !rest[0].isWhitespace()) listColumns.clear()
-            item?.let { m ->
-                val column = m.groupValues[1].fold(0) { acc, c -> acc + if (c == '\t') 4 else 1 }
-                while (listColumns.isNotEmpty() && listColumns.last() > column) listColumns.removeAt(listColumns.lastIndex)
-                if (listColumns.isEmpty() || listColumns.last() < column) listColumns += column
-                val depth = listColumns.size - 1
-                val bullet = m.groupValues[2]
-                val task = m.groupValues[3]
-                level += depth + 1
-                val marker = when {
-                    task.isNotEmpty() -> if (task[1] == ' ') "☐ " else "☑ "
-                    bullet[0].isDigit() -> "$bullet "
-                    depth % 2 == 0 -> "• "
-                    else -> "◦ "
-                }
-                val s = out.length
-                out.append(marker)
-                styled(s, out.length, Style.Marker)
-                hanging += marker.length
-                at += m.range.last + 1
-            }
-            inline(at, to)
-            finishLine(lineStart, level, hanging, quote = quotes > 0)
+        private fun closes(open: Fence, line: String): Boolean {
+            val t = line.trim()
+            return t.length >= open.len && t.all { it == open.marker }
         }
 
-        private fun finishLine(lineStart: Int, level: Int, hanging: Int, quote: Boolean) {
-            if (quote) styled(lineStart, out.length, Style.Quote)
-            if (level > 0 || hanging > 0) indents += Indent(lineStart, out.length, level, hanging)
-            out.append('\n')
-        }
+        // --- Texto en línea ---
 
         /** El texto tal cual, con los tags y links tocables pero sin quitarles nada. */
         private fun raw(from: Int, to: Int) {
@@ -332,8 +520,8 @@ object NoteMarkdown {
         }
 
         private fun markupSpan(m: TagScanner.Markup, start: Int, end: Int): Span = when (m) {
-            is TagScanner.Tag -> Tag(start, end, m.name)
-            is TagScanner.Link -> Link(start, end, m.target)
+            is TagScanner.Tag -> TagSpan(start, end, m.name)
+            is TagScanner.Link -> NoteLink(start, end, m.target)
         }
 
         /** Cuántos `inline` hay abiertos uno dentro de otro (énfasis y links anidados). */
@@ -351,9 +539,7 @@ object NoteMarkdown {
             nesting++
             try {
                 var i = from
-                while (i < to) {
-                    i = inlineStep(i, to)
-                }
+                while (i < to) i = inlineStep(i, to)
             } finally {
                 nesting--
             }
@@ -378,16 +564,16 @@ object NoteMarkdown {
                     out.append(next)
                     return i + 2
                 }
-                c == '`' -> codeSpan(i, to)?.let { return it }
+                c == '`' -> return codeSpan(i, to)
                 c == '%' && next == '%' -> {
-                    val close = src.indexOf("%%", i + 2)
-                    if (close in 0 until to) return close + 2
+                    val close = indexOf("%%", i + 2, to)
+                    if (close >= 0) return close + 2
                     // Sigue en las líneas de abajo.
                     commentOpened = true
                     return to
                 }
-                c == '$' -> math(i, to)?.let { return it }
-                c == '<' -> autolink(i, to)?.let { return it }
+                c == '$' -> return math(i, to)
+                c == '<' -> (lineBreak(i, to) ?: autolink(i, to))?.let { return it }
                 c == '!' && next == '[' -> markdownLink(i + 1, to, image = true)?.let { return it }
                 c == '[' -> markdownLink(i, to, image = false)?.let { return it }
                 c == 'h' || c == 'H' -> bareUrl(i, to)?.let { return it }
@@ -397,37 +583,106 @@ object NoteMarkdown {
             return i + 1
         }
 
+        /** Una fórmula en la línea; un `$` que no abre ninguna es texto. */
+        private fun math(at: Int, to: Int): Int {
+            // Un `$$` sin pareja no abre una en línea con su segundo `$`.
+            val display = at + 1 < to && src[at + 1] == '$'
+            val marks = if (display) 2 else 1
+            val end = mathEnd(at, to)
+            val s = out.length
+            out.append(src, at, end ?: (at + marks))
+            if (end == null) return at + marks
+            val latex = src.substring(at + marks, end - marks).trim()
+            if (latex.isNotEmpty()) spans += MathSpan(s, out.length, latex, display)
+            return end
+        }
+
         /**
-         * Una fórmula en la línea, tal cual: `$$…$$`, o `$…$` sin espacio tras
-         * el que abre ni antes del que cierra, que no cierra con `$` y un
-         * dígito (`$5`), como en [TagScanner].
+         * Dónde termina la fórmula que abre el `$` de [at], con las reglas de
+         * Metalmind (`math.rs`): `$$…$$`, o `$…$` sin espacio tras el que abre
+         * ni antes del que cierra, que no cierra con `$` y un dígito (`$5 y $10`
+         * son precios).
          */
-        private fun math(at: Int, to: Int): Int? {
+        private fun mathEnd(at: Int, to: Int): Int? {
             if (at + 1 < to && src[at + 1] == '$') {
-                val close = src.indexOf("$$", at + 2)
-                if (close < 0 || close + 2 > to) return null
-                out.append(src, at, close + 2)
-                return close + 2
+                val close = remember("$$", at, to) { displayClose(at + 2, to).takeIf { it >= 0 } }
+                return if (close == null) null else close + 2
             }
             val content = at + 1
             if (content >= to || src[content].isWhitespace()) return null
-            var i = content
-            while (i < to) {
+            val close = dollars.firstOrNull { it > content } ?: return null
+            return if (close < to) close + 1 else null
+        }
+
+        /** El primer `$$` sin escapar entre [from] y [to], o -1. */
+        private fun displayClose(from: Int, to: Int): Int {
+            var i = from
+            while (i + 1 < to) {
                 when {
-                    src[i] == '\\' && i + 1 < to -> i += 2
-                    src[i] == '$' -> {
-                        val closes = i > content && !src[i - 1].isWhitespace() &&
-                            !(i + 1 < src.length && src[i + 1] in '0'..'9')
-                        if (closes) {
-                            out.append(src, at, i + 1)
-                            return i + 1
-                        }
-                        i++
-                    }
+                    isEscape(i) -> i += 2
+                    src[i] == '$' && src[i + 1] == '$' -> return i
                     else -> i++
                 }
             }
-            return null
+            return -1
+        }
+
+        // Lo que se busca más de una vez en la misma línea se indexa al entrar
+        // en ella: sin esto, una línea de miles de `$` o `[` sería cuadrática.
+
+        /** Los `$` de la línea que pueden cerrar una fórmula. */
+        private var dollars: List<Int> = emptyList()
+
+        /** Dónde cierra cada `[` y cada `(` de la línea. */
+        private val pairs = HashMap<Int, Int>()
+        private val misses = HashMap<String, Miss>()
+
+        private fun enterLine(i: Int) {
+            misses.clear()
+            pairs.clear()
+            dollars = emptyList()
+            val from = starts[i]
+            val to = ends[i]
+            if (indexOf("$", from, to) >= 0) dollars = closingDollars(from, to)
+            if (indexOf("[", from, to) >= 0) matchPairs(from, to)
+        }
+
+        private fun closingDollars(from: Int, to: Int): List<Int> {
+            val found = ArrayList<Int>()
+            var i = from
+            while (i < to) {
+                if (isEscape(i)) {
+                    i += 2
+                    continue
+                }
+                val closes = src[i] == '$' && i > from && !src[i - 1].isWhitespace() &&
+                    !(i + 1 < src.length && src[i + 1] in '0'..'9')
+                if (closes) found += i
+                i++
+            }
+            return found
+        }
+
+        private fun matchPairs(from: Int, to: Int) {
+            val brackets = ArrayList<Int>()
+            val parens = ArrayList<Int>()
+            var i = from
+            while (i < to) {
+                when (src[i]) {
+                    '\\' -> i++
+                    '[' -> brackets += i
+                    '(' -> parens += i
+                    ']' -> if (brackets.isNotEmpty()) pairs[brackets.removeAt(brackets.lastIndex)] = i
+                    ')' -> if (parens.isNotEmpty()) pairs[parens.removeAt(parens.lastIndex)] = i
+                }
+                i++
+            }
+        }
+
+        /** Lo que da [search] entre [from] y [to], sin repetirla donde ya dio `null`. */
+        private inline fun remember(what: String, from: Int, to: Int, search: () -> Int?): Int? {
+            if (misses[what]?.covers(from, to) == true) return null
+            return search().also { if (it == null) misses[what] = Miss(from, to) }
         }
 
         /** Lo que se ve de `[[destino|alias]]`: el alias o, sin él, el destino. */
@@ -438,39 +693,51 @@ object NoteMarkdown {
             return if (bar >= 0 && inner.substring(bar + 1).isNotBlank()) inner.substring(bar + 1) else m.target
         }
 
-        /** `` `código` ``: tantos backticks al cerrar como al abrir, en la misma línea. */
-        private fun codeSpan(at: Int, to: Int): Int? {
-            var n = 0
-            while (at + n < to && src[at + n] == '`') n++
-            var i = at + n
-            while (i < to) {
-                if (src[i] == '`') {
-                    var m = 0
-                    while (i + m < to && src[i + m] == '`') m++
-                    if (m == n) {
-                        var content = src.substring(at + n, i)
-                        if (content.length >= 2 && content.startsWith(' ') && content.endsWith(' ') && content.isNotBlank()) {
-                            content = content.substring(1, content.length - 1)
-                        }
-                        val s = out.length
-                        out.append(content)
-                        styled(s, out.length, Style.Code)
-                        return i + m
-                    }
-                    i += m
-                } else {
-                    i++
+        /** Dónde termina el código que abre en [at], o los backticks si no cierra en la línea. */
+        private fun codeEnd(at: Int, to: Int): Int {
+            val n = run(at, to, '`')
+            val close = remember("`$n", at + n, to) {
+                var i = at + n
+                var found: Int? = null
+                while (i < to && found == null) {
+                    val m = run(i, to, '`')
+                    if (m == n) found = i
+                    i += maxOf(m, 1)
                 }
+                found
             }
-            // Sin cierre: los backticks son texto.
-            out.append(src, at, at + n)
-            return at + n
+            return if (close == null) at + n else close + n
+        }
+
+        /** `` `código` ``: tantos backticks al cerrar como al abrir, en la misma línea. */
+        private fun codeSpan(at: Int, to: Int): Int {
+            val n = run(at, to, '`')
+            val end = codeEnd(at, to)
+            if (end == at + n) {
+                // Sin cierre: los backticks son texto.
+                out.append(src, at, end)
+                return end
+            }
+            var content = src.substring(at + n, end - n)
+            if (content.length >= 2 && content.startsWith(' ') && content.endsWith(' ') && content.isNotBlank()) {
+                content = content.substring(1, content.length - 1)
+            }
+            val s = out.length
+            out.append(if (inCell) content.replace("\\|", "|") else content)
+            styled(s, out.length, TextStyle.Code)
+            return end
+        }
+
+        private fun lineBreak(at: Int, to: Int): Int? {
+            if (!inCell) return null
+            val m = LINE_BREAK.matchAt(src.substring(at, minOf(at + 8, to)), 0) ?: return null
+            out.append('\n')
+            return at + m.value.length
         }
 
         /** `<https://…>` o `<correo@dominio>`. */
         private fun autolink(at: Int, to: Int): Int? {
-            val close = src.indexOf('>', at)
-            if (close < 0 || close >= to) return null
+            val close = remember(">", at, to) { indexOf(">", at, to).takeIf { it >= 0 } } ?: return null
             val inner = src.substring(at + 1, close)
             val url = when {
                 SCHEME.matchAt(inner, 0) != null && inner.none { it.isWhitespace() || it == '<' } -> inner
@@ -479,12 +746,13 @@ object NoteMarkdown {
             }
             val s = out.length
             out.append(inner)
-            spans += Url(s, out.length, url)
+            spans += WebLink(s, out.length, url)
             return close + 1
         }
 
         /** Una URL `http(s)://` suelta, sin la puntuación del final. */
         private fun bareUrl(at: Int, to: Int): Int? {
+            if (!src.startsWith("http", at, ignoreCase = true)) return null
             if (at > 0 && (src[at - 1].isLetterOrDigit() || src[at - 1] == '/')) return null
             val m = BARE_URL.matchAt(src.substring(at, to), 0) ?: return null
             var url = m.value
@@ -494,7 +762,7 @@ object NoteMarkdown {
             if (url.length <= url.indexOf("://") + 3) return null
             val s = out.length
             out.append(url)
-            spans += Url(s, out.length, url)
+            spans += WebLink(s, out.length, url)
             return at + url.length
         }
 
@@ -503,42 +771,9 @@ object NoteMarkdown {
          * una URL es otra nota del vault (`otra.md`, `carpeta/otra.md`).
          */
         private fun markdownLink(open: Int, to: Int, image: Boolean): Int? {
-            var depth = 0
-            var i = open
-            var labelClose = -1
-            while (i < to) {
-                when (src[i]) {
-                    '\\' -> i++
-                    '[' -> depth++
-                    ']' -> {
-                        depth--
-                        if (depth == 0) {
-                            labelClose = i
-                            break
-                        }
-                    }
-                }
-                i++
-            }
-            if (labelClose < 0 || labelClose + 1 >= to || src[labelClose + 1] != '(') return null
-            var d = 0
-            var j = labelClose + 1
-            var parenClose = -1
-            while (j < to) {
-                when (src[j]) {
-                    '\\' -> j++
-                    '(' -> d++
-                    ')' -> {
-                        d--
-                        if (d == 0) {
-                            parenClose = j
-                            break
-                        }
-                    }
-                }
-                j++
-            }
-            if (parenClose < 0) return null
+            val labelClose = pairs[open] ?: return null
+            if (labelClose + 1 >= to || src[labelClose + 1] != '(') return null
+            val parenClose = pairs[labelClose + 1]?.takeIf { it < to } ?: return null
             val inside = src.substring(labelClose + 2, parenClose).trim()
             val destination = if (inside.startsWith("<")) {
                 inside.substringAfter('<').substringBefore('>')
@@ -552,7 +787,7 @@ object NoteMarkdown {
             if (image) {
                 val alt = src.substring(open + 1, labelClose)
                 out.append(alt.ifBlank { destination.substringAfterLast('/') })
-                styled(s, out.length, Style.Italic)
+                styled(s, out.length, TextStyle.Italic)
             } else {
                 val before = spans.size
                 inline(open + 1, labelClose)
@@ -561,9 +796,9 @@ object NoteMarkdown {
             }
             if (out.length > s) {
                 when {
-                    SCHEME.matchAt(destination, 0) != null -> spans += Url(s, out.length, destination)
+                    SCHEME.matchAt(destination, 0) != null -> spans += WebLink(s, out.length, destination)
                     destination.isNotEmpty() && !destination.startsWith("#") && !image ->
-                        noteTarget(destination)?.let { spans += Link(s, out.length, it) }
+                        noteTarget(destination)?.let { spans += NoteLink(s, out.length, it) }
                 }
             }
             return parenClose + 1
@@ -572,19 +807,20 @@ object NoteMarkdown {
         /** `carpeta/Otra%20nota.md#sección` → `carpeta/Otra nota`. */
         private fun noteTarget(destination: String): String? {
             val path = destination.substringBefore('#').substringBefore('?')
-            val decoded = try {
-                java.net.URLDecoder.decode(path.replace("+", "%2B"), "UTF-8")
-            } catch (_: IllegalArgumentException) {
-                path
-            }
             // Sin `../`: la nota se busca por su nombre o el final de su ruta.
-            var target = decoded
+            var target = percentDecoded(path)
             while (true) {
                 val shorter = target.removePrefix("./").removePrefix("../").removePrefix("/")
                 if (shorter == target) break
                 target = shorter
             }
             return target.ifBlank { null }
+        }
+
+        private fun percentDecoded(path: String): String = try {
+            java.net.URLDecoder.decode(path.replace("+", "%2B"), "UTF-8")
+        } catch (_: IllegalArgumentException) {
+            path
         }
 
         /**
@@ -594,21 +830,25 @@ object NoteMarkdown {
          */
         private fun emphasis(at: Int, to: Int): Int? {
             val c = src[at]
-            var n = 0
-            while (at + n < to && src[at + n] == c) n++
+            val n = run(at, to, c)
             val styles = when (c) {
-                '~', '=' -> if (n == 2) listOf(if (c == '~') Style.Strike else Style.Highlight) else return null
+                '~', '=' -> if (n == 2) listOf(if (c == '~') TextStyle.Strike else TextStyle.Highlight) else null
                 else -> when (n) {
-                    1 -> listOf(Style.Italic)
-                    2 -> listOf(Style.Bold)
-                    3 -> listOf(Style.Bold, Style.Italic)
-                    else -> return null
+                    1 -> listOf(TextStyle.Italic)
+                    2 -> listOf(TextStyle.Bold)
+                    3 -> listOf(TextStyle.Bold, TextStyle.Italic)
+                    else -> null
                 }
             }
             val after = at + n
+            if (styles == null) {
+                // La tira entera es texto: mirarla desde cada carácter no abre nada.
+                out.append(src, at, after)
+                return after
+            }
             if (after >= to || src[after].isWhitespace()) return null
             if (c == '_' && at > 0 && src[at - 1].isLetterOrDigit()) return null
-            val close = closer(after, to, c, n) ?: return null
+            val close = remember("$c$n", after, to) { closer(after, to, c, n) } ?: return null
             val s = out.length
             inline(after, close)
             for (style in styles) styled(s, out.length, style)
@@ -626,8 +866,7 @@ object NoteMarkdown {
                     ch == '\\' -> i += 2
                     ch == '`' -> i = codeEnd(i, to)
                     ch == c -> {
-                        var k = 0
-                        while (i + k < to && src[i + k] == c) k++
+                        val k = run(i, to, c)
                         val closes = k == n && i > from && !src[i - 1].isWhitespace() &&
                             !(c == '_' && i + k < to && src[i + k].isLetterOrDigit())
                         if (closes) return i
@@ -639,65 +878,54 @@ object NoteMarkdown {
             return null
         }
 
-        private fun codeEnd(at: Int, to: Int): Int {
+        // --- Utilidades ---
+
+        /** Cuántos [c] seguidos hay en [at]. */
+        private fun run(at: Int, to: Int, c: Char): Int {
             var n = 0
-            while (at + n < to && src[at + n] == '`') n++
-            var i = at + n
-            while (i < to) {
-                if (src[i] == '`') {
-                    var m = 0
-                    while (i + m < to && src[i + m] == '`') m++
-                    if (m == n) return i + m
-                    i += m
-                } else {
-                    i++
-                }
-            }
-            return at + n
+            while (at + n < to && src[at + n] == c) n++
+            return n
         }
 
-        private fun styled(start: Int, end: Int, style: Style) {
+        /** Dónde está [what] entero entre [from] y [to], o -1: `indexOf` seguiría hasta el final de la nota. */
+        private fun indexOf(what: String, from: Int, to: Int): Int {
+            for (i in from..to - what.length) if (src.startsWith(what, i)) return i
+            return -1
+        }
+
+        private fun isEscape(i: Int) = src[i] == '\\' && i + 1 < src.length && isAsciiPunctuation(src[i + 1])
+
+        private fun styled(start: Int, end: Int, style: TextStyle) {
             if (end > start) spans += Styled(start, end, style)
-        }
-
-        private fun clip(span: Span, n: Int): Span? {
-            if (span.start >= n) return null
-            if (span.end <= n) return span
-            return when (span) {
-                is Styled -> span.copy(end = n)
-                is Tag -> span.copy(end = n)
-                is Link -> span.copy(end = n)
-                is Url -> span.copy(end = n)
-            }
-        }
-
-        private fun openingFence(line: String): Fence? {
-            val t = line.trimStart(' ')
-            if (line.length - t.length > 3) return null
-            val c = t.firstOrNull() ?: return null
-            if (c != '`' && c != '~') return null
-            val len = t.takeWhile { it == c }.length
-            if (len < 3) return null
-            if (c == '`' && t.substring(len).contains('`')) return null
-            return Fence(c, len)
-        }
-
-        private fun closes(open: Fence, line: String): Boolean {
-            val t = line.trim()
-            return t.length >= open.len && t.all { it == open.marker }
         }
     }
 
-    private const val RULE_WIDTH = 24
+    private const val TAB = 4
     private const val MAX_NESTING = 32
-    private val HEADINGS = listOf(Style.Heading1, Style.Heading2, Style.Heading3, Style.Heading4, Style.Heading5, Style.Heading6)
+
+    /** Más citas que esto, una dentro de otra, ya no caben en un teléfono: los `>` que sobran son texto. */
+    private const val MAX_QUOTES = 8
+
+    /** Cuánto texto va en un bloque, a menos que una línea sola pase de ahí. */
+    private const val CHUNK_LINES = 40
+    private const val CHUNK_CHARS = 4000
+
     private val HEADING = Regex("^ {0,3}(#{1,6})(?:[ \\t]+|$)")
+    private val CLOSING_HASHES = Regex("[ \\t]+#+[ \\t]*$")
     private val RULE = Regex("^ {0,3}([-*_])(?:[ \\t]*\\1){2,}[ \\t]*$")
-    private val LIST_ITEM = Regex("^([ \\t]*)([-*+]|\\d{1,9}[.)])[ \\t]+(\\[[ xX]\\](?:[ \\t]+|$))?")
+
+    /** Sangría, viñeta y casilla: marcada con lo que sea que no es un espacio, como en Obsidian. */
+    private val LIST_ITEM =
+        Regex("^([ \\t]*)([-*+]|\\d{1,9}[.)])(?:[ \\t]+|$)(\\[(?:[^\\]\\uD800-\\uDFFF]|[\\uD800-\\uDBFF][\\uDC00-\\uDFFF])\\](?:[ \\t]+|$))?")
     private val CALLOUT = Regex("^\\[!([^\\]]+)\\][+-]?[ \\t]*(.*)$")
+    private val SEPARATOR_CHARS = Regex("^(?=.*-)(?=.*\\|)[-:| \\t>]+$")
+    private val ALIGN = Regex("(:?)-+(:?)")
+    private val LINE_BREAK = Regex("^<br[ \\t]*/?>", RegexOption.IGNORE_CASE)
     private val SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]{1,31}:(?://)?[^\\s]")
     private val EMAIL = Regex("^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$")
     private val BARE_URL = Regex("^https?://[^\\s<>\\[\\]]+", RegexOption.IGNORE_CASE)
+
+    private fun isBlank(c: Char) = c == ' ' || c == '\t'
 
     private fun isAsciiPunctuation(c: Char) = c in '!'..'/' || c in ':'..'@' || c in '['..'`' || c in '{'..'~'
 }

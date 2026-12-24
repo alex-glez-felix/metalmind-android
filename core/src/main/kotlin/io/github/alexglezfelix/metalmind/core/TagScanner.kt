@@ -245,23 +245,41 @@ object TagScanner {
             }
             val content = at + 1
             if (content >= text.length || Character.isWhitespace(text.codePointAt(content))) return at + 1
+            if (at !in dollarsLine) indexDollars(at)
+            // El primero tras el contenido, que no puede estar vacío.
+            val next = dollars.binarySearch(content + 1).let { if (it < 0) -it - 1 else it }
+            return if (next < dollars.size) dollars[next] + 1 else at + 1
+        }
+
+        // Los `$` y los `[` se emparejan una vez por línea, y el final del párrafo se
+        // busca una vez por párrafo: desde cada uno, una línea llena de precios o de
+        // corchetes sin cerrar sería cuadrática.
+
+        /** Los `$` de [dollarsLine] que pueden cerrar una fórmula. */
+        private val dollars = ArrayList<Int>()
+        private var dollarsLine = IntRange.EMPTY
+
+        private fun indexDollars(at: Int) {
             val lineStart = text.lastIndexOf('\n', at) + 1
             val lineEnd = lineEnd(text, at)
+            dollarsLine = lineStart until lineEnd
+            dollars.clear()
             var i = lineStart
             while (i < lineEnd) {
-                when {
-                    isEscape(i) -> i += 2
-                    text[i] == '$' -> {
-                        val closes = i > lineStart && !Character.isWhitespace(Character.codePointBefore(text, i)) &&
-                            text.getOrNull(i + 1)?.let { it in '0'..'9' } != true
-                        if (closes && i > content) return i + 1
-                        i++
-                    }
-                    else -> i++
+                if (isEscape(i)) {
+                    i += 2
+                    continue
                 }
+                val closes = text[i] == '$' && i > lineStart && !Character.isWhitespace(Character.codePointBefore(text, i)) &&
+                    text.getOrNull(i + 1)?.let { it in '0'..'9' } != true
+                if (closes) dollars += i
+                i++
             }
-            return at + 1
         }
+
+        /** Dónde cierra cada `[` de [bracketsLine]. */
+        private val brackets = HashMap<Int, Int>()
+        private var bracketsLine = IntRange.EMPTY
 
         /** Dónde termina el link cuyo `[` está en [open], o `null` si no es un link. */
         private fun link(open: Int): Int? {
@@ -297,9 +315,16 @@ object TagScanner {
         }
 
         private fun labelClose(open: Int): Int? {
-            val lineEnd = lineEnd(text, open)
+            if (open !in bracketsLine) matchBrackets(open)
+            return brackets[open]
+        }
+
+        private fun matchBrackets(from: Int) {
+            val lineEnd = lineEnd(text, from)
+            bracketsLine = from until lineEnd
+            brackets.clear()
             val opens = ArrayDeque<Int>()
-            var i = open
+            var i = from
             while (i < lineEnd) {
                 when {
                     isEscape(i) -> i += 2
@@ -307,13 +332,12 @@ object TagScanner {
                     text[i] == '%' && text.getOrNull(i + 1) == '%' -> i = commentEnd(i)
                     text[i] == '[' -> { opens.addLast(i); i++ }
                     text[i] == ']' -> {
-                        if (opens.removeLastOrNull() == open) return i
+                        opens.removeLastOrNull()?.let { brackets[it] = i }
                         i++
                     }
                     else -> i++
                 }
             }
-            return null
         }
 
         private fun destinationEnd(from: Int): Int? {
@@ -383,7 +407,12 @@ object TagScanner {
         private fun codeSpan(at: Int): Int {
             val len = backtickRun(at)
             val runEnd = at + len
-            val paragraphEnd = paragraphEnd(at)
+            if (at !in paragraph) {
+                paragraph = at until paragraphEnd(at)
+                unclosed.clear()
+            }
+            if (at >= unclosed.getOrDefault(len, Int.MAX_VALUE)) return runEnd
+            val paragraphEnd = paragraph.last + 1
             var i = runEnd
             while (i < paragraphEnd) {
                 if (text[i] == '`') {
@@ -394,8 +423,14 @@ object TagScanner {
                     i++
                 }
             }
+            unclosed[len] = at
             return runEnd
         }
+
+        private var paragraph = IntRange.EMPTY
+
+        /** Por largo de racha de backticks, desde dónde ya no cierra ninguna en [paragraph]. */
+        private val unclosed = HashMap<Int, Int>()
 
         private fun backtickRun(at: Int): Int {
             var i = at
