@@ -147,6 +147,8 @@ fun SettingsScreen(settings: VaultSettings, tree: Uri, onChangeFolder: () -> Uni
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             HorizontalDivider(Modifier.padding(top = 8.dp))
+            DailySettings(settings, tree)
+            HorizontalDivider(Modifier.padding(top = 8.dp))
             ThemeSettings()
             HorizontalDivider(Modifier.padding(top = 8.dp))
             TextSettings()

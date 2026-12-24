@@ -72,7 +72,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.alexglezfelix.metalmind.core.Capture
 import io.github.alexglezfelix.metalmind.core.CaptureResult
 import io.github.alexglezfelix.metalmind.core.CaptureTemplate
+import io.github.alexglezfelix.metalmind.core.DailyNote
 import io.github.alexglezfelix.metalmind.core.NewFile
+import io.github.alexglezfelix.metalmind.core.NoteContent
 import io.github.alexglezfelix.metalmind.core.NoteName
 import io.github.alexglezfelix.metalmind.core.NoteTemplate
 import io.github.alexglezfelix.metalmind.core.SharedText
@@ -104,12 +106,13 @@ class CaptureActivity : ComponentActivity() {
             direct = !fromHome,
             template = intent.getStringExtra(CaptureLaunch.EXTRA_TEMPLATE).takeIf { fromHome },
             newTemplate = intent.getStringExtra(CaptureLaunch.EXTRA_NEW_TEMPLATE).takeIf { fromHome },
+            daily = intent.getStringExtra(CaptureLaunch.EXTRA_DAILY).takeIf { fromHome },
         )
         setContent {
             MetalmindTheme {
                 CaptureScreen(
                     settings = settings,
-                    draft = remember { CaptureDraft(applicationContext, ofTemplate = entry.newTemplate != null) },
+                    draft = remember { CaptureDraft(applicationContext, entry.kind) },
                     entry = entry,
                     startVoice = voice,
                     onHome = {
@@ -126,8 +129,8 @@ class CaptureActivity : ComponentActivity() {
     /** El widget o el tile, con esta captura ya abierta. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (entry.newTemplate != null) {
-            // Se pidió escribir una nota, y aquí se escribe una plantilla: queda de borrador.
+        if (entry.kind != CaptureDraft.Kind.Note) {
+            // Se pidió escribir una nota, y aquí se escribe otra cosa: queda de borrador.
             startActivity(Intent(this, CaptureActivity::class.java).setAction(ACTION_CAPTURE))
             finish()
             return
@@ -163,10 +166,23 @@ class CaptureActivity : ComponentActivity() {
  * Cómo se llegó a la captura: con el texto de "Compartir con Metalmind"
  * ([shared]) o sin él, y directo ([direct]) o desde Inicio, donde se pudo
  * elegir ya una plantilla ([template]). Con [newTemplate], lo que se escribe es
- * la plantilla de ese nombre y no una nota.
+ * la plantilla de ese nombre y no una nota; con [daily], la nota del día de esa
+ * ruta.
  */
 @Stable
-private class CaptureEntry(val shared: String?, direct: Boolean, val template: String?, val newTemplate: String?) {
+private class CaptureEntry(
+    val shared: String?,
+    direct: Boolean,
+    val template: String?,
+    val newTemplate: String?,
+    val daily: String?,
+) {
+    val kind: CaptureDraft.Kind = when {
+        newTemplate != null -> CaptureDraft.Kind.Template
+        daily != null -> CaptureDraft.Kind.Daily
+        else -> CaptureDraft.Kind.Note
+    }
+
     val isShare: Boolean get() = shared != null
 
     var direct by mutableStateOf(direct)
@@ -195,6 +211,9 @@ private sealed interface Outcome {
     data class Failed(val message: String) : Outcome
     data object FolderLost : Outcome
     data object TemplateTaken : Outcome
+
+    /** La nota del día apareció mientras se escribía. */
+    data object DailyTaken : Outcome
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -213,8 +232,16 @@ private fun CaptureScreen(
     // Los ajustes pueden haberla cambiado con la captura debajo.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { settings.folder?.let { folder = it } }
     val isTemplate = entry.newTemplate != null
+    val isDaily = entry.daily != null
     val initial = remember {
-        entry.shared?.let(::Writing) ?: draft.load().let { if (isTemplate) it.copy(name = entry.newTemplate) else it }
+        entry.shared?.let(::Writing) ?: draft.load().let {
+            when {
+                isTemplate -> it.copy(name = entry.newTemplate)
+                // Lo que quedó sin guardar de otro día sigue siendo de ese día.
+                isDaily -> it.copy(name = it.name ?: entry.daily)
+                else -> it
+            }
+        }
     }
     // Con el cursor al final, para seguir escribiendo después de lo compartido o del borrador.
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
@@ -224,7 +251,7 @@ private fun CaptureScreen(
     // El nombre del archivo, si lo pidió una plantilla; si no, sale del texto.
     var noteName by rememberSaveable { mutableStateOf(initial.name) }
     var applied by rememberSaveable(stateSaver = appliedSaver) { mutableStateOf(null) }
-    if (text.isEmpty() && !isTemplate && (noteName != null || applied != null)) {
+    if (text.isEmpty() && entry.kind == CaptureDraft.Kind.Note && (noteName != null || applied != null)) {
         // Se borró todo: es otra nota.
         SideEffect {
             noteName = null
@@ -235,15 +262,21 @@ private fun CaptureScreen(
     /** Lo escrito de verdad: una plantilla puesta y sin tocar no cuenta. */
     fun own(): Writing = Writing(field.text, noteName).let { applied?.own(it) ?: it }
 
+    // La nota del día nace al escribir algo: la plantilla sola no la crea.
+    val canSave = if (isDaily) own().text.isNotBlank() else text.isNotBlank()
+
     // Lo compartido no es el borrador: se guarda o se descarta en el momento.
+    // Ya guardado y cerrándose, tampoco: el teclado puede entregar otra vez lo que componía.
+    var closing by remember { mutableStateOf(false) }
     fun keepDraft() {
-        if (!entry.isShare) draft.save(own())
+        if (!entry.isShare && !closing) draft.save(own())
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { keepDraft() }
     // Atrás vuelve a donde se estaba: a Inicio, o fuera de la app si se abrió directo.
     BackHandler(enabled = entry.direct && !entry.isShare, onBack = onLeave)
 
     var saving by remember { mutableStateOf(false) }
+    val otherDay = stringResource(R.string.daily_other_day)
     var folderLost by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -281,10 +314,13 @@ private fun CaptureScreen(
         onMessage = { message -> scope.launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Long) } },
     )
     VoiceDialogs(voice)
+    if (isDaily && initial.name != entry.daily) {
+        LaunchedEffect(Unit) { snackbar.showSnackbar(otherDay.format(DailyNote.title(initial.name.orEmpty())), duration = SnackbarDuration.Long) }
+    }
     if (startVoice) LaunchedEffect(Unit) { voice.mic() }
 
     val away = rememberAway { stale ->
-        val idle = text.isBlank() && !isTemplate && search.openNote == null && !voice.session.busy && voice.flow.step == VoiceStep.None
+        val idle = text.isBlank() && entry.kind == CaptureDraft.Kind.Note && search.openNote == null && !voice.session.busy && voice.flow.step == VoiceStep.None
         when {
             // Con dos paneles, una nota abierta taparía la captura que se pidió.
             entry.takeAsked() -> search.closeNotes()
@@ -295,7 +331,7 @@ private fun CaptureScreen(
     // Las plantillas: elegir una, quizá dar el nombre de la nota, y llenarla.
     var choosing by rememberSaveable { mutableStateOf(false) }
     var naming by rememberSaveable { mutableStateOf<String?>(null) }
-    var pending by rememberSaveable { mutableStateOf(entry.template) }
+    var pending by rememberSaveable { mutableStateOf(entry.template.takeIf { !isDaily || initial.text.isBlank() }) }
     var backToText by remember { mutableStateOf(false) }
     val wrapped = stringResource(R.string.template_wrapped)
     val undo = stringResource(R.string.undo)
@@ -310,7 +346,8 @@ private fun CaptureScreen(
         val before = Triple(field, noteName, applied)
         val base = own()
         val filled = NoteTemplate.fill(source, title.orEmpty(), ZonedDateTime.now(), base.text)
-        noteName = title ?: base.name
+        // La del día ya tiene su lugar.
+        noteName = if (isDaily) base.name else title ?: base.name
         applied = CaptureTemplate(base, Writing(filled.text, noteName))
         field = TextFieldValue(filled.text, TextRange(filled.cursor))
         backToText = true
@@ -339,6 +376,7 @@ private fun CaptureScreen(
         val source = template(name)
         when {
             source == null -> scope.launch { snackbar.showSnackbar(goneFormat.format(name)) }
+            isDaily -> fillTemplate(name, noteName?.let(DailyNote::title))
             NoteTemplate.asksTitle(source) -> naming = name
             else -> fillTemplate(name, null)
         }
@@ -413,11 +451,13 @@ private fun CaptureScreen(
     val templateSaved = stringResource(R.string.template_saved)
     val templateTaken = stringResource(R.string.template_taken)
     val changeName = stringResource(R.string.change_name)
+    val dailyTaken = stringResource(R.string.daily_taken)
+    val dailyTakenOff = stringResource(R.string.daily_taken_off)
     val writeErrorFormat = stringResource(R.string.error_write)
     val nameTakenFormat = stringResource(R.string.error_name_taken)
 
     fun save() {
-        if (saving || text.isBlank()) return
+        if (saving || !canSave) return
         saving = true
         val toSave = text
         val name = noteName
@@ -429,6 +469,13 @@ private fun CaptureScreen(
                         if (!NewFile.create(templates, name!!, NewFile.template(toSave))) return@withContext Outcome.TemplateTaken
                         draft.saved(Writing(toSave))
                         return@withContext Outcome.Saved(name)
+                    }
+                    if (isDaily) {
+                        val root = SafNoteFolder(context.contentResolver, current)
+                        val folder = DailyNote.folder(name!!).let { if (it.isEmpty()) root else root.subfolder(it) }
+                        if (!NewFile.create(folder, DailyNote.title(name), NoteContent.of(toSave))) return@withContext Outcome.DailyTaken
+                        draft.saved(Writing(toSave))
+                        return@withContext Outcome.Saved(DailyNote.title(name) + NoteName.EXTENSION)
                     }
                     // Los audios ya están en `recordings/` desde que se dejó de grabar.
                     when (val r = Capture.save(SafNoteFolder(context.contentResolver, current), toSave, LocalDateTime.now(), name)) {
@@ -457,9 +504,12 @@ private fun CaptureScreen(
                     // La nota nueva, en la búsqueda (con dos paneles se ve enseguida).
                     search.refresh()
                     val message = (if (isTemplate) templateSaved else savedFormat).format(outcome.name)
-                    if (entry.isShare || isTemplate) {
+                    if (entry.isShare || entry.kind != CaptureDraft.Kind.Note) {
                         // Al cerrarse, la captura guarda lo que haya como borrador: ya no lo es.
-                        if (isTemplate) field = TextFieldValue()
+                        if (!entry.isShare) {
+                            draft.save(Writing(""))
+                            closing = true
+                        }
                         // Guardar devuelve a la app de donde se compartió, o a Inicio.
                         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                         onClose()
@@ -477,6 +527,13 @@ private fun CaptureScreen(
                 Outcome.TemplateTaken -> {
                     val result = snackbar.showSnackbar(templateTaken, actionLabel = changeName, duration = SnackbarDuration.Long)
                     if (result == SnackbarResult.ActionPerformed) renaming = true
+                }
+                Outcome.DailyTaken -> if (settings.editNotes) {
+                    // Desde Inicio se abre la que llegó, con esto escrito al pie.
+                    Toast.makeText(context, dailyTaken, Toast.LENGTH_LONG).show()
+                    onClose()
+                } else {
+                    snackbar.showSnackbar(dailyTakenOff, duration = SnackbarDuration.Long)
                 }
                 is Outcome.Failed -> snackbar.showSnackbar(outcome.message, duration = SnackbarDuration.Long)
                 Outcome.FolderLost -> {
@@ -510,13 +567,13 @@ private fun CaptureScreen(
                         },
                         title = {
                             Text(
-                                noteName?.let { it + NoteName.EXTENSION } ?: SafNoteFolder.label(current),
+                                noteName?.let { DailyNote.title(it) + NoteName.EXTENSION } ?: SafNoteFolder.label(current),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         },
                         actions = {
-                            if (!isTemplate) {
+                            if (entry.kind == CaptureDraft.Kind.Note) {
                                 IconButton(onClick = { choosing = true }) {
                                     Icon(painterResource(R.drawable.ic_template), contentDescription = stringResource(R.string.template_choose))
                                 }
@@ -549,11 +606,11 @@ private fun CaptureScreen(
                         onFormat = { field = it.apply(field) },
                         // Una lambda y no `::save`: Compose da por iguales dos referencias
                         // aunque hayan capturado otro texto, y guardaría el de antes.
-                        onSave = if (text.isNotBlank() && saveInToolbar) ({ save() }) else null,
+                        onSave = if (canSave && saveInToolbar) ({ save() }) else null,
                     )
                 },
                 floatingActionButton = {
-                    if (text.isNotBlank() && !saveInToolbar) {
+                    if (canSave && !saveInToolbar) {
                         FloatingActionButton(onClick = ::save) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.save))
                         }
@@ -567,7 +624,13 @@ private fun CaptureScreen(
                     onSearch = onSearch,
                     onFormat = { field = it.apply(field) },
                     focus = captureFocus,
-                    placeholder = stringResource(if (isTemplate) R.string.template_placeholder else R.string.placeholder),
+                    placeholder = stringResource(
+                        when (entry.kind) {
+                            CaptureDraft.Kind.Note -> R.string.placeholder
+                            CaptureDraft.Kind.Template -> R.string.template_placeholder
+                            CaptureDraft.Kind.Daily -> R.string.daily_placeholder
+                        },
+                    ),
                     modifier = Modifier.padding(padding).fillMaxSize(),
                 )
             }

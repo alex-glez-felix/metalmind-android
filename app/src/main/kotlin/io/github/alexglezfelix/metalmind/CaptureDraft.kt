@@ -5,11 +5,21 @@ import io.github.alexglezfelix.metalmind.core.Writing
 
 /**
  * Lo escrito en la captura y todavía sin guardar, en la app. Desde que la
- * captura se abre encima de Inicio, Atrás la cierra: sin esto se perdería. El
- * de una plantilla nueva ([ofTemplate]) va aparte: no es una nota.
+ * captura se abre encima de Inicio, Atrás la cierra: sin esto se perdería. Lo
+ * que no es una captura cualquiera ([of]) va aparte.
  */
-class CaptureDraft(context: Context, ofTemplate: Boolean = false) {
-    private val prefs = context.getSharedPreferences(if (ofTemplate) "plantilla" else "captura", Context.MODE_PRIVATE)
+class CaptureDraft(context: Context, of: Kind = Kind.Note) {
+    enum class Kind(val file: String) {
+        Note("captura"),
+
+        /** Una plantilla nueva. */
+        Template("plantilla"),
+
+        /** La nota del día; su nombre es la ruta, así que uno de ayer sigue siendo de ayer. */
+        Daily("diario"),
+    }
+
+    private val prefs = context.getSharedPreferences(of.file, Context.MODE_PRIVATE)
 
     fun load() = Writing(prefs.getString(KEY, null).orEmpty(), prefs.getString(KEY_NAME, null))
 

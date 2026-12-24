@@ -32,6 +32,7 @@ class HomeActivity : ComponentActivity() {
                     settings = settings,
                     homeRequests = homeRequests,
                     onCapture = { template -> startActivity(CaptureLaunch.fromHome(this, template)) },
+                    onDaily = { path, template -> startActivity(CaptureLaunch.daily(this, path, template)) },
                     onNewTemplate = { name -> startActivity(CaptureLaunch.newTemplate(this, name)) },
                     onSearch = { startActivity(Intent(this, SearchActivity::class.java)) },
                     onStartWithCapture = ::toCapture,

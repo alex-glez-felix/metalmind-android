@@ -3,6 +3,7 @@ package io.github.alexglezfelix.metalmind
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import io.github.alexglezfelix.metalmind.core.DailyNote
 import io.github.alexglezfelix.metalmind.core.DrawerSection
 import io.github.alexglezfelix.metalmind.core.NoteTemplate
 import io.github.alexglezfelix.metalmind.core.StartScreen
@@ -38,6 +39,21 @@ class VaultSettings(private val context: Context) {
         get() = prefs.getString(KEY_TEMPLATES, null) ?: NoteTemplate.DEFAULT_FOLDER
         set(folder) = prefs.edit().putString(KEY_TEMPLATES, folder).apply()
 
+    /** Dónde va la nota del día y con qué nace. */
+    var daily: DailyNote
+        get() = DailyNote().let {
+            DailyNote(
+                prefs.getString(KEY_DAILY_FOLDER, null) ?: it.folder,
+                prefs.getString(KEY_DAILY_FORMAT, null) ?: it.format,
+                prefs.getString(KEY_DAILY_TEMPLATE, null),
+            )
+        }
+        set(daily) = prefs.edit()
+            .putString(KEY_DAILY_FOLDER, daily.folder)
+            .putString(KEY_DAILY_FORMAT, daily.format)
+            .putString(KEY_DAILY_TEMPLATE, daily.template)
+            .apply()
+
     /** Si la app puede cambiar notas que ya existen (docs/edicion.md). Apagado mientras no se pida. */
     var editNotes: Boolean
         get() = prefs.getBoolean(KEY_EDIT, false)
@@ -65,6 +81,9 @@ class VaultSettings(private val context: Context) {
         const val KEY_TREE = "tree"
         const val KEY_START = "al_abrir"
         const val KEY_TEMPLATES = "plantillas"
+        const val KEY_DAILY_FOLDER = "diario_carpeta"
+        const val KEY_DAILY_FORMAT = "diario_formato"
+        const val KEY_DAILY_TEMPLATE = "diario_plantilla"
         const val KEY_EDIT = "modificar_notas"
         const val KEY_CLOSED = "secciones_plegadas"
         const val FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION

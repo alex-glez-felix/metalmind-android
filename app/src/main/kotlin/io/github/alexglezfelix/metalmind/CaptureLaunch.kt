@@ -14,6 +14,9 @@ object CaptureLaunch {
     /** El nombre de la plantilla que se va a escribir. */
     const val EXTRA_NEW_TEMPLATE = "plantilla_nueva"
 
+    /** La ruta, sin `.md`, de la nota del día que se va a empezar. */
+    const val EXTRA_DAILY = "nota_del_dia"
+
     /**
      * Directo, desde fuera de Inicio: el tile, el widget y "Al abrir la app:
      * Captura". Si ya hay una captura abierta, vuelve esa con su borrador
@@ -31,6 +34,10 @@ object CaptureLaunch {
     /** Encima de Inicio, para escribir la plantilla nueva [name]. */
     fun newTemplate(context: Context, name: String): Intent =
         Intent(context, CaptureActivity::class.java).putExtra(EXTRA_FROM_HOME, true).putExtra(EXTRA_NEW_TEMPLATE, name)
+
+    /** Encima de Inicio, para empezar la nota del día [path], con [template] si tiene. */
+    fun daily(context: Context, path: String, template: String?): Intent =
+        fromHome(context, template).putExtra(EXTRA_DAILY, path)
 
     fun pendingIntent(context: Context): PendingIntent =
         PendingIntent.getActivity(

@@ -23,6 +23,7 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
 
 ### Inicio
 
+- **Nota de hoy**, siempre arriba: la abre o la empieza. Ver [Nota del día](#nota-del-día).
 - **Fijadas** arriba y, debajo, las 50 notas que cambiaron hace menos, sin las páginas de tag: título, el principio del texto (sin frontmatter ni marcas de markdown), carpeta y fecha. Si la primera línea solo repite el título, el fragmento empieza en la siguiente.
 - **Fijar**: mantén pulsada una nota de cualquier lista, o toca la chincheta con la nota abierta. Igual para quitarla. Las fijadas se guardan en la app, por la ruta de la nota, nunca en el vault: no se sincronizan, y si la nota se renombra o se mueve hay que fijarla otra vez. Una que ya no está no se ve; si vuelve, sigue fijada.
 - **Copia en conflicto**: así se marca en las listas la copia que Syncthing guarda (`nota.sync-conflict-….md`) cuando una nota cambia en dos equipos antes de sincronizar. Con la nota abierta desde Inicio o una lista, el aviso ⚠ lleva a sus copias, y con una copia abierta, a la nota. La app no las junta ni las borra: eso se hace en el escritorio.
@@ -64,7 +65,17 @@ La carpeta se cambia en **Ajustes** → **Plantillas**: si en el escritorio camb
 
 **Escribir una plantilla nueva**: en el panel lateral, el **+** de *Plantillas*. Pide el nombre y abre la pantalla de la captura, con *Nombre*, *Fecha* y *Hora* sobre el teclado para poner `{{title}}`, `{{date}}` y `{{time}}` donde está el cursor. Se guarda en la carpeta de plantillas, que se crea si falta; si ya hay una con ese nombre, avisa y no la pisa. Cambiar una que ya existe se hace en el escritorio.
 
-La nota del día y la plantilla que pide la página de un tag no están en el teléfono.
+La plantilla que pide la página de un tag no está en el teléfono.
+
+### Nota del día
+
+**Nota de hoy**, arriba en Inicio, abre la de hoy lista para agregarle algo al final. Si todavía no existe, abre la captura con su plantilla y el archivo se crea **al guardar**: sin escribir nada no queda una nota vacía, tampoco si la plantilla ya trae texto. Hoy es el día en la zona horaria del teléfono.
+
+- **Agregar a la que ya existe** necesita [Permitir modificar notas](#agregar-al-final-de-una-nota). Con el ajuste apagado se abre para leer, y lo dice.
+- **Lo que quede sin guardar** sigue ahí, con *Sin guardar* en Inicio, y se guarda en el día en que se empezó, aunque ya sea otro.
+- **Si la nota llega de otro equipo mientras escribes**, no se pisa ni se crea otra: toca *Nota de hoy* y lo escrito está al pie de la que llegó, para que lo guardes.
+
+La carpeta, el nombre y la plantilla se cambian en Ajustes. De fábrica son los de `daily` en el escritorio: `diario/`, `YYYY-MM-DD` y sin plantilla, con los mismos códigos de fecha que las [plantillas](#plantillas); un `/` hace subcarpetas (`YYYY/MM/DD`). Esa configuración no se sincroniza: si la cambias en un lado, cámbiala en el otro. En el escritorio la nota del día viene apagada (`daily.enabled`); aquí la fila está siempre. Un nombre con `:` u otro carácter que Android no admite no se puede usar aquí.
 
 ### Tags
 

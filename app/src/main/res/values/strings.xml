@@ -232,4 +232,24 @@
     <string name="settings_edit">Notas que ya existen</string>
     <string name="settings_edit_allow">Permitir modificar notas</string>
     <string name="settings_edit_explain">Para agregar texto al final de una nota abierta. Si el vault se sincroniza con Syncthing, activa antes su versionado en la computadora y en el teléfono: sin él no hay cómo recuperar la versión anterior de una nota.</string>
+    <!-- Nota del día -->
+    <string name="daily">Nota de hoy</string>
+    <string name="daily_unsaved">Sin guardar</string>
+    <string name="daily_placeholder">¿Qué pasó hoy?</string>
+    <string name="daily_other_day">Esto quedó sin guardar el %1$s, y se guardará en la nota de ese día.</string>
+    <string name="daily_taken">La nota de ese día ya existe. Toca «Nota de hoy» para agregarle lo que escribiste.</string>
+    <string name="daily_taken_off">La nota de ese día ya existe. Para agregarle esto, enciende «Permitir modificar notas» en Ajustes.</string>
+    <string name="daily_read_only">Para escribir en la nota de hoy, permite modificar notas.</string>
+    <string name="daily_folder">Carpeta</string>
+    <string name="daily_folder_root">La raíz del vault</string>
+    <string name="daily_folder_label">Dentro del vault; vacía es la raíz</string>
+    <string name="daily_format">Nombre del archivo</string>
+    <string name="daily_format_label">Formato de la fecha</string>
+    <string name="daily_template">Plantilla</string>
+    <string name="daily_template_none">Sin plantilla</string>
+    <string name="daily_template_label">Nombre, o vacío para ninguna</string>
+    <string name="daily_template_missing">No hay una plantilla con ese nombre.</string>
+    <string name="daily_today">Hoy: %1$s</string>
+    <string name="daily_wrong">Así no da un archivo del vault.</string>
+    <string name="settings_daily_explain">Los mismos ajustes que daily en el escritorio. Esa configuración no se sincroniza: si allá la cambiaste, pon aquí lo mismo.</string>
 </resources>
