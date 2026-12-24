@@ -101,6 +101,10 @@ class EditorState(text: String, cursor: Int) {
 
     /** Cambia el texto por [text], tocando solo lo que es distinto: el cursor sigue donde estaba. */
     fun replaceAll(text: String) {
+        // Deshacer a través de lo que llegó de fuera lo quitaría, y las posiciones ya son otras. También sin
+        // campo: la pantalla de los choques lo quita, y la historia lo espera.
+        history.clear()
+        historyChanged()
         val field = view
         if (field == null) {
             kept = text
@@ -117,9 +121,6 @@ class EditorState(text: String, cursor: Int) {
         silent = true
         old.replace(head, old.length - tail, text, head, text.length - tail)
         silent = false
-        // Deshacer a través de lo que llegó de fuera lo quitaría.
-        history.clear()
-        historyChanged()
         selectionChanged(field)
     }
 
