@@ -2,8 +2,10 @@ package io.github.alexglezfelix.metalmind.core
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /** Cuándo cambió una nota, dicho corto: `hace 5 min`, `ayer`, `12 dic`. */
 object RelativeDate {
@@ -28,6 +30,10 @@ object RelativeDate {
             else -> "${then.dayOfMonth} ${MONTHS[then.monthValue - 1]} ${then.year}"
         }
     }
+
+    /** Un momento exacto, para distinguir dos del mismo día: `24 dic 2026, 10:32`. */
+    fun moment(at: LocalDateTime): String =
+        "${at.dayOfMonth} ${MONTHS[at.monthValue - 1]} ${at.year}, %d:%02d".format(Locale.ROOT, at.hour, at.minute)
 
     private val MONTHS = listOf("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 }
