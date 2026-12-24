@@ -57,8 +57,11 @@ import io.github.alexglezfelix.metalmind.core.Rewrite
 import io.github.alexglezfelix.metalmind.core.VaultIndex
 import java.io.IOException
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -134,6 +137,7 @@ fun EditorScreen(
             leaving = false
             if (!mine()) return@launch
             if (result is EditorResult.Conflict) {
+                Editing.tell(session.note, null)
                 conflict = result
                 leaveAfter = true
                 return@launch
@@ -182,12 +186,12 @@ fun EditorScreen(
         scope.launch {
             val result = session.save()
             if (result != null) saved()
+            // Si choca, se ve aquí mismo: sin aviso.
+            Editing.tell(session.note, result.takeIf { it !is EditorResult.Conflict })
             if (result is EditorResult.Conflict) {
                 conflict = result
             } else if (result is EditorResult.Saved && result.joined == null) {
                 snackbar.showSnackbar(context.getString(R.string.editor_saved), duration = SnackbarDuration.Short)
-            } else {
-                Editing.tell(session.note, result)
             }
         }
     }
@@ -218,6 +222,7 @@ fun EditorScreen(
                     }
                     conflict = null
                     val done = result == null || result is EditorResult.Saved
+                    if (done) Editing.tell(session.note, null)
                     if (done && leaveAfter) onClose()
                     leaveAfter = false
                     snackbar.showSnackbar(
@@ -264,6 +269,7 @@ fun EditorScreen(
                         scope.launch {
                             try {
                                 session.discard()
+                                Editing.tell(session.note, null)
                                 onClose()
                             } catch (_: IOException) {
                                 snackbar.showSnackbar(context.getString(R.string.editor_discard_failed), duration = SnackbarDuration.Long)
@@ -342,11 +348,12 @@ fun EditorNotices(tree: Uri, snackbar: SnackbarHostState, onChanged: () -> Unit,
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val changed by rememberUpdatedState(onChanged)
     val open by rememberUpdatedState(onOpen)
+    val scope = rememberCoroutineScope()
     LaunchedEffect(tree, snackbar, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            Editing.notices.collect { all ->
-                // Los de otra carpeta esperan a que se vuelva a ella.
-                val notice = all.firstOrNull { Appending.id(tree, it.note) != null } ?: return@collect
+            // Los de otra carpeta esperan a que se vuelva a ella. El que deja de valer se quita.
+            Editing.notices.map { all -> all.firstOrNull { Appending.id(tree, it.note) != null } }.distinctUntilChanged().collectLatest { notice ->
+                if (notice == null) return@collectLatest
                 val joined = (notice.result as? EditorResult.Saved)?.joined
                 val conflict = notice.result is EditorResult.Conflict
                 val message = message(context, notice.result).orEmpty()
@@ -361,21 +368,21 @@ fun EditorNotices(tree: Uri, snackbar: SnackbarHostState, onChanged: () -> Unit,
                     // Un choque, hasta que se vea o se cierre: si se fuera, parecería que se guardó.
                     duration = if (conflict) SnackbarDuration.Indefinite else SnackbarDuration.Long,
                 )
-                // Hasta aquí: si se salió de la app con el aviso puesto, sale otra vez al volver.
-                Editing.told(notice)
-                if (answer != SnackbarResult.ActionPerformed) return@collect
-                if (joined == null) {
+                if (conflict && answer == SnackbarResult.ActionPerformed) {
                     Editing.wanted.value = Editing.Wanted(notice.note, resolve = true)
                     Appending.id(tree, notice.note)?.let(open)
-                    return@collect
                 }
-                val undone = Editing.separate(context, joined)
-                changed()
-                if (undone) {
-                    Editing.wanted.value = Editing.Wanted(notice.note, resolve = false)
-                    Appending.id(tree, notice.note)?.let(open)
+                if (joined != null && answer == SnackbarResult.ActionPerformed) scope.launch {
+                    val undone = Editing.separate(context, joined)
+                    changed()
+                    if (undone) {
+                        Editing.wanted.value = Editing.Wanted(notice.note, resolve = false)
+                        Appending.id(tree, notice.note)?.let(open)
+                    }
+                    snackbar.showSnackbar(context.getString(if (undone) R.string.editor_undone else R.string.editor_undo_failed), duration = SnackbarDuration.Long)
                 }
-                snackbar.showSnackbar(context.getString(if (undone) R.string.editor_undone else R.string.editor_undo_failed), duration = SnackbarDuration.Long)
+                // Hasta aquí: si se salió de la app con el aviso puesto, sale otra vez al volver.
+                Editing.told(notice)
             }
         }
     }

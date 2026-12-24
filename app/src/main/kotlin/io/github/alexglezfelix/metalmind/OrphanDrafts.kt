@@ -82,7 +82,12 @@ fun OrphanDrafts(tree: Uri, vault: VaultState, snackbar: SnackbarHostState) {
                 onClick = {
                     scope.launch {
                         val message = try {
-                            saved.format(Editing.saveApart(context, tree, lost)).also { vault.refresh() }
+                            // Si todavía está abierta en el editor, lo de ahí es lo último, y se cierra.
+                            val live = Editing.session(note)
+                            val name = live?.saveApart(context, tree) ?: Editing.saveApart(context, tree, lost)
+                            live?.let(Editing::close)
+                            vault.refresh()
+                            saved.format(name)
                         } catch (e: IOException) {
                             failed.format(e.message)
                         }
@@ -97,7 +102,9 @@ fun OrphanDrafts(tree: Uri, vault: VaultState, snackbar: SnackbarHostState) {
             TextButton(onClick = {
                     scope.launch {
                         try {
-                            Editing.forget(context, note)
+                            val live = Editing.session(note)
+                            live?.discard() ?: Editing.forget(context, note)
+                            live?.let(Editing::close)
                         } catch (_: IOException) {
                             leave()
                             snackbar.showSnackbar(notForgotten, duration = SnackbarDuration.Long)
