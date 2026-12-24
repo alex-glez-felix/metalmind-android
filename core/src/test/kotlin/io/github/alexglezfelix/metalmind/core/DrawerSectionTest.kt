@@ -16,6 +16,6 @@ class DrawerSectionTest {
             assertEquals(closed, DrawerSection.closed(DrawerSection.keys(closed)))
         }
         // Lo que ya está guardado en los teléfonos.
-        assertEquals(setOf("carpetas", "tags"), DrawerSection.keys(DrawerSection.entries.toSet()))
+        assertEquals(setOf("carpetas", "tags", "plantillas"), DrawerSection.keys(DrawerSection.entries.toSet()))
     }
 }

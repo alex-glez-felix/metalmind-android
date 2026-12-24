@@ -5,7 +5,9 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.webkit.MimeTypeMap
+import io.github.alexglezfelix.metalmind.core.ChosenFolder
 import io.github.alexglezfelix.metalmind.core.NoteFolder
+import io.github.alexglezfelix.metalmind.core.exactFolder
 import java.io.IOException
 
 /**
@@ -13,9 +15,39 @@ import java.io.IOException
  * (Storage Access Framework). Solo lista nombres y crea archivos nuevos: nunca
  * abre ni reescribe uno que ya existía.
  */
-class SafNoteFolder(private val resolver: ContentResolver, private val tree: Uri) : NoteFolder {
-    private val folderId = DocumentsContract.getTreeDocumentId(tree)
+class SafNoteFolder(
+    private val resolver: ContentResolver,
+    private val tree: Uri,
+    private val folderId: String = DocumentsContract.getTreeDocumentId(tree),
+) : NoteFolder, ChosenFolder {
     private val folder = DocumentsContract.buildDocumentUriUsingTree(tree, folderId)
+
+    /** Una carpeta dentro de esta (`plantillas`, `meta/tags`); crea las que falten. */
+    fun subfolder(path: String): SafNoteFolder =
+        path.split('/').fold(this) { inside, name -> SafNoteFolder(resolver, tree, inside.exactFolder(name)) }
+
+    override fun children(): List<ChosenFolder.Child> {
+        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+        val cursor = resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, folderId), columns, null, null, null)
+            ?: throw IOException("no se pudo listar la carpeta")
+        return cursor.use {
+            buildList(it.count) {
+                while (it.moveToNext()) {
+                    add(ChosenFolder.Child(it.getString(0), it.getString(1) ?: continue, it.getString(2) == Document.MIME_TYPE_DIR))
+                }
+            }
+        }
+    }
+
+    override fun createFolder(name: String): ChosenFolder.Child {
+        val uri = DocumentsContract.createDocument(resolver, folder, Document.MIME_TYPE_DIR, name)
+            ?: throw IOException("no se pudo crear $name/")
+        return ChosenFolder.Child(DocumentsContract.getDocumentId(uri), displayName(uri) ?: name, isFolder = true)
+    }
+
+    override fun delete(child: ChosenFolder.Child) {
+        DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, child.id))
+    }
 
     override fun names(): List<String> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folderId)
