@@ -81,33 +81,33 @@ fun NoteList(
     }
 
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(bottom = BELOW_LIST)) {
-        if (vault.readFailed) {
-            item(key = "error") {
-                Text(
-                    stringResource(R.string.home_read_failed),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+        // Siempre la misma clave arriba: la lista se queda con lo primero que se
+        // ve, y lo que aparece encima (la primera fijada, una nota nueva) no saldría.
+        item(key = "arriba") {
+            Column {
+                if (vault.readFailed) {
+                    Text(
+                        stringResource(R.string.home_read_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+                if (notes.pinned.isNotEmpty()) SectionTitle(stringResource(R.string.pinned)) else NotesTitle(place, notes)
             }
         }
-        if (notes.pinned.isNotEmpty()) {
-            item(key = "fijadas") { SectionTitle(stringResource(R.string.pinned)) }
-            rows(notes.pinned)
-        }
-        if (notes.recent.isNotEmpty()) {
-            item(key = "notas") {
-                SectionTitle(
-                    if (place == Place.Home) {
-                        stringResource(R.string.recent)
-                    } else {
-                        pluralStringResource(R.plurals.notes, notes.recent.size, notes.recent.size)
-                    },
-                )
-            }
-            rows(notes.recent)
-        }
+        rows(notes.pinned)
+        if (notes.pinned.isNotEmpty() && notes.recent.isNotEmpty()) item(key = "notas") { NotesTitle(place, notes) }
+        rows(notes.recent)
     }
+}
+
+@Composable
+private fun NotesTitle(place: Place, notes: HomeNotes) {
+    val count = notes.recent.size
+    SectionTitle(
+        if (place == Place.Home) stringResource(R.string.recent) else pluralStringResource(R.plurals.notes, count, count),
+    )
 }
 
 /** El título de una parte de una lista, también en el panel lateral. */

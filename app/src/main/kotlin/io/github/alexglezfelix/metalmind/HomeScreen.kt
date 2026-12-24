@@ -29,8 +29,10 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,31 +90,35 @@ fun HomeScreen(
         return
     }
 
-    var stack by rememberSaveable(tree, stateSaver = stackSaver) { mutableStateOf(HomeStack()) }
+    val navigation = rememberSaveable(tree, stateSaver = stackSaver) { mutableStateOf(HomeStack()) }
+    var stack by navigation
     LaunchedEffect(homeRequests) { if (homeRequests > 0) stack = HomeStack() }
     val away = rememberAway { stale ->
         if (stale && stack.current == Place.Home && settings.start == StartScreen.Capture) onStartWithCapture()
     }
 
-    VaultBrowser(
-        tree = tree,
-        stack = stack,
-        onNavigate = { stack = it },
-        onCapture = { away.goInside(); onCapture() },
-        onSearch = { away.goInside(); onSearch() },
-        settingsScreen = { back -> SettingsScreen(settings, tree, onChangeFolder = { pickFolder(tree) }, onBack = back) },
-    )
+    key(tree) {
+        VaultBrowser(
+            tree = tree,
+            navigation = navigation,
+            onCapture = { away.goInside(); onCapture() },
+            onSearch = { away.goInside(); onSearch() },
+            settingsScreen = { back -> SettingsScreen(settings, tree, onChangeFolder = { pickFolder(tree) }, onBack = back) },
+        )
+    }
 }
 
 @Composable
 private fun VaultBrowser(
     tree: Uri,
-    stack: HomeStack,
-    onNavigate: (HomeStack) -> Unit,
+    navigation: MutableState<HomeStack>,
     onCapture: () -> Unit,
     onSearch: () -> Unit,
     settingsScreen: @Composable (onBack: () -> Unit) -> Unit,
 ) {
+    // El estado y no su valor: Compose da por iguales dos `::back` aunque
+    // hayan capturado otra pila, y Atrás se quedaría con la primera.
+    var stack by navigation
     val vault = rememberVaultState(tree)
     val pins = rememberPins(tree)
     val pinned by pins.paths.collectAsState()
@@ -127,7 +133,7 @@ private fun VaultBrowser(
     fun back() {
         val before = stack.back() ?: return
         scrolls.removeState(scrollKey(stack))
-        onNavigate(before)
+        stack = before
     }
     BackHandler(enabled = stack.places.isNotEmpty(), onBack = ::back)
 
@@ -141,7 +147,7 @@ private fun VaultBrowser(
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     fun fromDrawer(to: HomeStack) {
         scrolls.removeState(scrollKey(to))
-        onNavigate(to)
+        stack = to
         scope.launch { drawer.close() }
     }
 
@@ -159,7 +165,7 @@ private fun VaultBrowser(
                 vault = vault,
                 pinned = pinned,
                 opened = (stack.current as? Place.Note)?.id,
-                onOpen = { onNavigate(stack.show(it)) },
+                onOpen = { stack = stack.show(it) },
                 onTogglePin = pins::toggle,
                 onMenu = { scope.launch { drawer.open() } },
                 // Solo si se llegó desde una nota: a las demás listas se va por el panel.
@@ -181,11 +187,11 @@ private fun VaultBrowser(
                 pins = pins,
                 snackbar = snackbar,
                 onBack = ::back,
-                onTag = { onNavigate(stack.open(Place.Notes(NoteSource.Tagged(it)))) },
+                onTag = { stack = stack.open(Place.Notes(NoteSource.Tagged(it))) },
                 onLink = { target ->
                     val note = vault.index?.resolve(target)
                     if (note != null) {
-                        onNavigate(stack.open(Place.Note(note.id)))
+                        stack = stack.open(Place.Note(note.id))
                     } else {
                         scope.launch { snackbar.showSnackbar(missingFormat.format(target)) }
                     }
