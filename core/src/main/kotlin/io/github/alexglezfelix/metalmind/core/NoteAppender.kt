@@ -2,10 +2,49 @@ package io.github.alexglezfelix.metalmind.core
 
 import java.io.IOException
 
-/** Lo escrito para agregar a cada nota y todavía sin guardar; vacío si no hay nada. */
+/**
+ * Lo escrito para agregar a cada nota y todavía sin guardar; vacío si no hay
+ * nada. Lo comparten todas las pantallas: se cambia con [change], que no pisa
+ * lo que no se leyó.
+ */
 interface AppendDrafts {
     fun load(note: String): String
     fun save(note: String, text: String)
+}
+
+/**
+ * Pone [text] en el borrador de quien leyó [seen]. Si entretanto dice otra
+ * cosa (lo escribió otra pantalla, o ya se agregó a la nota), no la pisa: le
+ * suma solo lo que se escribió desde [seen]. Devuelve lo que quedó.
+ */
+fun AppendDrafts.change(note: String, seen: String, text: String): String = synchronized(this) {
+    val now = load(note)
+    val kept = when {
+        now == seen || now == text -> text
+        text == seen -> now
+        else -> {
+            val added = (if (text.startsWith(seen)) text.substring(seen.length) else text).trimStart('\n')
+            when {
+                now.isBlank() -> added
+                added.isBlank() || now.hasLines(added) -> now
+                else -> now.trimEnd('\n') + "\n" + added
+            }
+        }
+    }
+    if (kept != now) save(note, kept)
+    kept
+}
+
+/** Si [text] está entero, en renglones suyos: `sí` no está en `así`. */
+private fun String.hasLines(text: String) = "\n${text.trim('\n')}\n" in "\n$this\n"
+
+/** Lo que dice [text] ya está en la nota: si es lo que tiene el borrador, se vacía. Lo que se haya escrito después sigue. */
+internal fun AppendDrafts.added(note: String, text: String) = synchronized(this) {
+    val now = load(note)
+    when {
+        now == text -> save(note, "")
+        text.isNotBlank() && now.startsWith(text) -> save(note, now.substring(text.length).trimStart('\n'))
+    }
 }
 
 sealed interface AppendResult {
@@ -37,9 +76,14 @@ data class Interrupted(val note: String, val text: String, val state: State) {
  * Usa el disco: fuera del hilo principal. Uno por proceso.
  */
 class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDrafts) {
+    init {
+        writer.own { edit -> drafts.added(edit.note, edit.text) }
+    }
+
     @Synchronized
     fun append(note: String, text: String): AppendResult {
-        drafts.save(note, text)
+        // Lo que haya de otra pantalla no se toca; si esto falla, se juntan.
+        synchronized(drafts) { if (drafts.load(note).let { it.isBlank() || it == text }) drafts.save(note, text) }
         try {
             // Lo de una vez anterior que falló: pudo haber quedado en la nota.
             writer.unresolved().firstOrNull { it.note == note }?.let { before ->
@@ -56,17 +100,18 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
                     }
                 }
             }
-            return when (val result = writer.save(note, NoteEdit.Append(text)) { drafts.save(note, "") }) {
+            return when (val result = writer.save(note, NoteEdit.Append(text)) { drafts.added(note, text) }) {
                 // Sin nada que agregar (solo espacios), tampoco hay nada que guardar.
                 SaveResult.Saved, SaveResult.Same -> AppendResult.Saved
-                SaveResult.Changed -> AppendResult.NotSaved(null)
-                SaveResult.Gone -> AppendResult.Gone
-                is SaveResult.NotEditable -> AppendResult.NotEditable(result.reason)
-                is SaveResult.Unresolved -> AppendResult.Check
+                SaveResult.Changed -> AppendResult.NotSaved(null).also { keep(note, text) }
+                SaveResult.Gone -> AppendResult.Gone.also { keep(note, text) }
+                is SaveResult.NotEditable -> AppendResult.NotEditable(result.reason).also { keep(note, text) }
+                is SaveResult.Unresolved -> AppendResult.Check.also { keep(note, text) }
                 is SaveResult.Unfinished -> finish(result.edit, result.cause)
             }
         } catch (e: IOException) {
             // Si quedó anotado, se resuelve la próxima vez.
+            keep(note, text)
             return AppendResult.NotSaved(e.message)
         }
     }
@@ -117,20 +162,24 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
     /** Lo olvida, también como borrador. */
     @Synchronized
     fun forget(interrupted: Interrupted) {
-        if (drafts.load(interrupted.note) == interrupted.text) drafts.save(interrupted.note, "")
+        // Primero la nota: si no se puede devolver a como estaba, no se olvida nada.
         writer.unresolved().firstOrNull { it.note == interrupted.note }?.let(writer::discard)
+        drafts.added(interrupted.note, interrupted.text)
     }
 
-    private fun recover(edit: PendingEdit): Recovery = writer.recover(edit) {
-        if (drafts.load(edit.note) == edit.text) drafts.save(edit.note, "")
+    private fun recover(edit: PendingEdit): Recovery = writer.recover(edit) { drafts.added(edit.note, edit.text) }
+
+    /** Deja [text] de borrador en [note], sin perder lo que ya hubiera. */
+    private fun keep(note: String, text: String) = synchronized(drafts) {
+        val draft = drafts.load(note)
+        when {
+            draft.isBlank() -> drafts.save(note, text)
+            !draft.hasLines(text) -> drafts.save(note, text.trimEnd('\n') + "\n" + draft)
+        }
     }
 
     private fun release(edit: PendingEdit) {
-        val draft = drafts.load(edit.note)
-        when {
-            draft.isBlank() -> drafts.save(edit.note, edit.text)
-            edit.text !in draft -> drafts.save(edit.note, edit.text.trimEnd('\n') + "\n" + draft)
-        }
+        keep(edit.note, edit.text)
         writer.discard(edit)
     }
 
