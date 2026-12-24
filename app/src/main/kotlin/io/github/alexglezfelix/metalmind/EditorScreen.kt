@@ -81,7 +81,7 @@ fun EditorScreen(
         val joined = (result as? EditorResult.Saved)?.joined
         val answer = snackbar.showSnackbar(
             message,
-            actionLabel = if (joined != null) context.getString(R.string.undo) else null,
+            actionLabel = if (joined != null) context.getString(R.string.editor_unjoin) else null,
             duration = SnackbarDuration.Long,
         )
         if (joined != null && answer == SnackbarResult.ActionPerformed) {
