@@ -572,6 +572,37 @@ class Revision2Test {
     }
 
     @Test
+    fun `N5 morir al separar y elegir otra carpeta no pierde lo mío`() {
+        // Sin fallos de disco. La mezcla está en la nota; «Separar» deja el borrador, se anota, y la app muere en cada paso.
+        val lost = ArrayList<String>()
+        for (die in 0..60) {
+            val phone = phone("a\nb\nc\nd\n")
+            val app = phone.App()
+            val typed = "a\nb\nc\nd\nmio\n"
+            phone.disk.text = "X\na\nb\nc\nd\n"
+            val joined = assertNotNull(assertIs<EditorResult.Saved>(app.editing.save(draft("a\nb\nc\nd\n", typed))).joined)
+            phone.disk.steps = 0
+            phone.disk.before = { if (it == die) throw Killed() }
+            val died = runCatching { app.editing.undo(joined) }.exceptionOrNull() is Killed
+            phone.disk.before = {}
+            if (!died) break
+            // Se perdió el acceso a la carpeta: se elige otra vez, y la misma nota tiene otra dirección.
+            phone.disk.names[OTHER] = phone.disk.names[NOTE]!!
+            val later = phone.App()
+            later.editing.move(NOTE, OTHER)
+            later.editing.recover { true }
+            val open = later.editing.open(OTHER) as NoteEditing.Opened.Draft
+            if (open.unsaved) {
+                val result = later.editing.save(open.draft)
+                if (result is EditorResult.Conflict) later.editing.save(later.editing.draft(OTHER)!!, Rewrite.Answers(NoteVersion.of(result.theirs), result.merged.conflicts.map { MergeChoice.Both }))
+            }
+            val end = String(phone.disk.names[OTHER]!!.bytes)
+            if ("mio" !in end) lost += "muere en $die: <$end>"
+        }
+        assertEquals(emptyList(), lost)
+    }
+
+    @Test
     fun `azar 4 casillas, sin fallos de disco`() = stories(40_000_000, 1_500_000, toggles = true, faults = false)
 
     // --- Mezclas al azar ---
