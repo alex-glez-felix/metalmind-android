@@ -147,4 +147,40 @@ class TagGraphTest {
         val ms = (System.nanoTime() - start) / 1_000_000
         assertTrue(ms < 3000, "$ms ms")
     }
+
+    private val asking = index(
+        "tags/reunion.md" to "---\ntemplate: reunión\n---\n",
+        "tags/trabajo.md" to "---\ntemplate: reunión\n---\n",
+        "tags/Diario.md" to "---\ntemplate: diario\naliases: [bitacora]\n---\n",
+        "tags/rust.md" to "Sin plantilla.\n",
+        "tags/straße.md" to "---\ntemplate: calle\n---\n",
+        "tags/cancio\u0301n.md" to "---\ntemplate: música\n---\n",
+        "tags/semanal.md" to "---\nparents: [reunion]\n---\nHereda nada.\n",
+        "tags/fuera.md" to "---\ntemplate: ../fuera\n---\n",
+    )
+
+    @Test
+    fun `la plantilla que pide un tag`() {
+        // Los casos de `tags.rs` de metalmind-template.
+        for ((tag, template) in listOf(
+            "nuevo" to null, "rust" to null, "con espacio" to null, "reunion" to "reunión", "DIARIO" to "diario",
+            "bitacora" to "diario", "STRASSE" to "calle", "canción" to "música", "semanal" to null, "fuera" to null,
+        )) assertEquals(template, asking.templateOf(tag), tag)
+    }
+
+    @Test
+    fun `los tags que piden una plantilla`() {
+        assertEquals(listOf("reunion", "trabajo"), asking.tagsAskingFor("reunión"))
+        assertEquals(listOf("reunion", "trabajo"), asking.tagsAskingFor("reunio\u0301n"))
+        assertEquals(listOf("Diario"), asking.tagsAskingFor("diario"))
+        for (none in listOf("semanal", "Diario")) assertEquals(emptyList(), asking.tagsAskingFor(none), none)
+    }
+
+    @Test
+    fun `qué vale como plantilla de un tag`() {
+        for (good in listOf("reunión", "trabajo/semanal", "Con espacios: y # signos")) assertEquals(good, NoteTemplate.name(good))
+        for (bad in listOf("", "../fuera", "/absoluta", ".oculta", "a//b", "a/", " trabajo", "trabajo ")) assertNull(NoteTemplate.name(bad), bad)
+        assertEquals("trabajo/semanal", TagPage.of("x", "---\ntemplate: trabajo/semanal\n---\n").template)
+        for (bad in listOf("[a, b]", "../x", "", "~", "{a: 1}")) assertNull(TagPage.of("x", "---\ntemplate: $bad\n---\n").template, bad)
+    }
 }

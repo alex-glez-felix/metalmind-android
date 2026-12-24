@@ -8,6 +8,9 @@ sealed interface PageChange {
     /** Nombres de tag válidos, sin `#`. */
     data class Aliases(val names: List<String>) : PageChange
     data class Parents(val names: List<String>) : PageChange
+
+    /** El nombre de una plantilla, como los de [NoteTemplate.list]. */
+    data class Template(val name: String?) : PageChange
 }
 
 /**
@@ -141,6 +144,7 @@ object TagPageEdit {
         is PageChange.Icon -> page.icon == icon
         is PageChange.Aliases -> page.aliases.map(TagName::nfc) == distinct(names).map(TagName::nfc)
         is PageChange.Parents -> page.parents.map(TagName::nfc) == distinct(names).map(TagName::nfc)
+        is PageChange.Template -> page.template == name
     }
 
     fun key(change: PageChange): String = when (change) {
@@ -148,6 +152,7 @@ object TagPageEdit {
         is PageChange.Icon -> "icon"
         is PageChange.Aliases -> "aliases"
         is PageChange.Parents -> "parents"
+        is PageChange.Template -> "template"
     }
 
     private fun value(change: PageChange): String? = when (change) {
@@ -164,6 +169,7 @@ object TagPageEdit {
         }
         is PageChange.Aliases -> list(change.names)
         is PageChange.Parents -> list(change.names)
+        is PageChange.Template -> change.name?.let(::scalar)
     }
 
     private fun list(names: List<String>) = distinct(names).takeIf { it.isNotEmpty() }?.joinToString(", ", "[", "]") { scalar(it) }

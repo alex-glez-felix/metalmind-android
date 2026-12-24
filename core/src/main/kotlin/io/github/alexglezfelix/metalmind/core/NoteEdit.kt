@@ -181,6 +181,7 @@ object NoteEditor {
         is PageChange.Icon -> seen.icon != now.icon
         is PageChange.Aliases -> seen.aliases != now.aliases
         is PageChange.Parents -> seen.parents != now.parents
+        is PageChange.Template -> seen.template != now.template
     }
 
     private fun merge(note: ByteArray, edit: Rewrite): MergedNote? {

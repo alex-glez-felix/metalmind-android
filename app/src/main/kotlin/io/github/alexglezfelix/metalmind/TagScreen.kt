@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import io.github.alexglezfelix.metalmind.core.IconSearch
 import io.github.alexglezfelix.metalmind.core.NewFile
 import io.github.alexglezfelix.metalmind.core.NoteEdit
+import io.github.alexglezfelix.metalmind.core.NoteTemplate
 import io.github.alexglezfelix.metalmind.core.PageChange
 import io.github.alexglezfelix.metalmind.core.SaveResult
 import io.github.alexglezfelix.metalmind.core.TagColor
@@ -96,7 +98,7 @@ private sealed interface TagSaved {
 }
 
 /**
- * El color, el ícono, los alias y los padres de [tag] (05-tags §7 de Metalmind).
+ * El color, el ícono, los alias, los padres y la plantilla de [tag] (05-tags §7 de Metalmind).
  * Van en su página: si no tiene, se crea; si tiene, cambia solo lo que se tocó.
  * Con [creating], el tag es nuevo y se guarda aunque no se elija nada.
  */
@@ -108,6 +110,7 @@ fun TagScreen(
     vault: VaultState,
     index: VaultIndex,
     tree: Uri,
+    templatesFolder: String,
     onOpenPage: (id: String) -> Unit,
     onClose: (message: String?) -> Unit,
 ) {
@@ -120,6 +123,8 @@ fun TagScreen(
     var icon by remember(tag) { mutableStateOf(seen.icon) }
     var aliases by remember(tag) { mutableStateOf(seen.aliases) }
     var parents by remember(tag) { mutableStateOf(seen.parents) }
+    var template by remember(tag) { mutableStateOf(seen.template) }
+    var choosingTemplate by remember { mutableStateOf(false) }
     // Lo escrito en un campo sin tocar el +: al guardar también cuenta.
     var newAlias by remember(tag) { mutableStateOf("") }
     var newParent by remember(tag) { mutableStateOf("") }
@@ -133,6 +138,7 @@ fun TagScreen(
         if (icon == seen.icon) icon = now.page.icon
         if (aliases == seen.aliases) aliases = now.page.aliases
         if (parents == seen.parents) parents = now.page.parents
+        if (template == seen.template) template = now.page.template
         details = now
         stale = false
     }
@@ -154,6 +160,7 @@ fun TagScreen(
         if (icon != seen.icon) add(PageChange.Icon(icon))
         if (allAliases != seen.aliases) add(PageChange.Aliases(allAliases))
         if (allParents != seen.parents) add(PageChange.Parents(allParents))
+        if (template != seen.template) add(PageChange.Template(template))
     }
     val saved = stringResource(R.string.tag_saved, details.name)
     val changed = stringResource(R.string.tag_page_changed)
@@ -190,6 +197,23 @@ fun TagScreen(
             title = { Text(stringResource(R.string.tag_leave)) },
             confirmButton = { TextButton(onClick = { onClose(null) }) { Text(stringResource(R.string.editor_discard_confirm)) } },
             dismissButton = { TextButton(onClick = { leaving = false }) { Text(stringResource(R.string.tag_stay)) } },
+        )
+    }
+
+    if (choosingTemplate) {
+        TemplateSheet(
+            index = index,
+            reading = vault.reading,
+            folder = templatesFolder,
+            onPick = {
+                choosingTemplate = false
+                template = it
+            },
+            onDismiss = { choosingTemplate = false },
+            onNone = {
+                choosingTemplate = false
+                template = null
+            },
         )
     }
 
@@ -290,6 +314,22 @@ fun TagScreen(
                 },
                 onRemove = { parents = parents - it },
             )
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+            SectionTitle(stringResource(R.string.daily_template))
+            Note(stringResource(R.string.tag_template_explain, details.name))
+            val chosen = template
+            Text(
+                chosen ?: stringResource(R.string.daily_template_none),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClickLabel = stringResource(R.string.template_choose), role = Role.Button) { choosingTemplate = true }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            )
+            if (chosen != null && remember(index, templatesFolder, chosen) { NoteTemplate.find(index, templatesFolder, chosen) } == null) {
+                Note(stringResource(R.string.daily_template_missing), error = true)
+            }
         }
     }
 }

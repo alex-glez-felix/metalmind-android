@@ -42,6 +42,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
@@ -84,16 +85,35 @@ fun NewNoteButton(onCapture: () -> Unit, onTemplates: () -> Unit) {
     }
 }
 
-/** Las plantillas del vault, para elegir una. Sin ninguna, dónde ponerlas. */
+/**
+ * Las plantillas del vault, para elegir una, con los tags que la piden. Sin
+ * ninguna, dónde ponerlas. Con [onNone], también se puede no querer ninguna.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TemplateSheet(index: VaultIndex?, reading: Boolean, folder: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+fun TemplateSheet(
+    index: VaultIndex?,
+    reading: Boolean,
+    folder: String,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onNone: (() -> Unit)? = null,
+) {
     val templates = remember(index, folder) { index?.let { NoteTemplate.list(it, folder) }.orEmpty() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         SheetBars()
         SectionTitle(stringResource(R.string.templates))
         LazyColumn(Modifier.fillMaxWidth()) {
+            if (onNone != null) {
+                item {
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier.fillMaxWidth().clickable(onClick = onNone).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) { Text(stringResource(R.string.daily_template_none), style = MaterialTheme.typography.bodyLarge) }
+                }
+            }
             items(templates, key = { it.id }) { template ->
+                val asking = remember(index, template) { index?.tagsAskingFor(template.name).orEmpty() }
                 Column(
                     verticalArrangement = Arrangement.Center,
                     modifier = Modifier
@@ -109,9 +129,14 @@ fun TemplateSheet(index: VaultIndex?, reading: Boolean, folder: String, onPick: 
                         overflow = TextOverflow.Ellipsis,
                     )
                     val inside = template.name.substringBeforeLast('/', "")
-                    if (inside.isNotEmpty()) {
+                    val asked = if (asking.isEmpty()) {
+                        ""
+                    } else {
+                        pluralStringResource(R.plurals.template_asked_by, asking.size, asking.joinToString(", ") { "#$it" })
+                    }
+                    if (inside.isNotEmpty() || asked.isNotEmpty()) {
                         Text(
-                            inside,
+                            listOf(inside, asked).filter { it.isNotEmpty() }.joinToString(" · "),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

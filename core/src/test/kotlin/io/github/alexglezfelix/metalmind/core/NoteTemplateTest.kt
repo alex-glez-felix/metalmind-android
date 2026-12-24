@@ -183,4 +183,30 @@ class NoteTemplateTest {
         assertEquals("meta/plantillas", NoteTemplate.folder("meta/plantillas"))
         for (bad in listOf("", " ", "/", "//", "/x", "../x", "a//b", ".oculta", "a/.b", "a/./b")) assertNull(NoteTemplate.folder(bad), bad)
     }
+
+    @Test
+    fun `los tags van en su frontmatter, y el cursor donde siempre`() {
+        val filled = NoteTemplate.fill("---\ntags: [reunion]\n---\n# {{title}} ({{date}})\n", "Plan", now, tags = listOf("reunion", "trabajo"))
+        assertEquals("---\ntags: [reunion, trabajo]\n---\n# Plan (2026-10-18)\n", filled.text)
+        assertEquals(filled.text.length - 1, filled.cursor)
+        assertFalse(filled.withoutTags)
+        assertEquals("---\ntags: [x]\n---\n", NoteTemplate.fill("", "", now, tags = listOf("x")).text)
+        // Lo ya escrito sigue entero, después de ellos.
+        assertEquals("---\ntags: [x]\n---\n# A\nmío\n", NoteTemplate.fill("# A\n", "", now, "mío", listOf("x")).text)
+    }
+
+    @Test
+    fun `si no se le pueden poner los tags, sale tal cual y se dice`() {
+        val filled = NoteTemplate.fill("---\ntags: [a\n---\n# {{title}}\n", "Plan", now, tags = listOf("x"))
+        assertEquals("---\ntags: [a\n---\n# Plan\n", filled.text)
+        assertTrue(filled.withoutTags)
+        assertFalse(NoteTemplate.fill("---\ntags: [a\n---\n", "", now).withoutTags)
+    }
+
+    @Test
+    fun `una plantilla se encuentra con sus acentos de una forma o de la otra`() {
+        val vault = index("plantillas/reunio\u0301n.md", "plantillas/Diario.md")
+        assertEquals("id:plantillas/reunio\u0301n.md", NoteTemplate.find(vault, "plantillas", "reunión")?.id)
+        assertNull(NoteTemplate.find(vault, "plantillas", "diario"))
+    }
 }

@@ -82,7 +82,7 @@ private const val VISIBLE_ROWS = 20
 fun HomeScreen(
     settings: VaultSettings,
     homeRequests: Int,
-    onCapture: (template: String?) -> Unit,
+    onCapture: (template: String?, tag: String?) -> Unit,
     onDaily: (path: String, template: String?) -> Unit,
     onNewTemplate: (name: String) -> Unit,
     onSearch: () -> Unit,
@@ -113,7 +113,7 @@ fun HomeScreen(
             templatesFolder = { settings.templatesFolder },
             editNotes = { settings.editNotes },
             daily = { settings.daily },
-            onCapture = { away.goInside(); onCapture(it) },
+            onCapture = { template, tag -> away.goInside(); onCapture(template, tag) },
             onDaily = { path, template -> away.goInside(); onDaily(path, template) },
             onNewTemplate = { away.goInside(); onNewTemplate(it) },
             onSearch = { away.goInside(); onSearch() },
@@ -129,7 +129,7 @@ private fun VaultBrowser(
     templatesFolder: () -> String,
     editNotes: () -> Boolean,
     daily: () -> DailyNote,
-    onCapture: (template: String?) -> Unit,
+    onCapture: (template: String?, tag: String?) -> Unit,
     onDaily: (path: String, template: String?) -> Unit,
     onNewTemplate: (name: String) -> Unit,
     onSearch: () -> Unit,
@@ -178,6 +178,7 @@ private fun VaultBrowser(
             vault = vault,
             index = loaded,
             tree = tree,
+            templatesFolder = templatesFolder(),
             onOpenPage = { id ->
                 customizing = null
                 stack = stack.open(Place.Note(id))
@@ -228,7 +229,7 @@ private fun VaultBrowser(
             folder = templatesFolder(),
             onPick = {
                 choosingTemplate = false
-                onCapture(it)
+                onCapture(it, null)
             },
             onDismiss = { choosingTemplate = false },
         )
@@ -335,7 +336,12 @@ private fun VaultBrowser(
                 onBack = if (listStack.places.size > 1) ::back else null,
                 onSearch = onSearch,
                 onCustomizeTag = ::customize,
-                onCapture = { onCapture(null) },
+                onCapture = {
+                    // En la lista de un tag, con la plantilla que pida su página.
+                    val tag = ((place as? Place.Notes)?.source as? NoteSource.Tagged)?.name
+                    val template = tag?.let { vault.index?.templateOf(it) }
+                    onCapture(template, tag?.takeIf { template != null }?.let { vault.index?.knownTag(it) ?: it })
+                },
                 onDaily = ::openToday,
                 onTemplates = { choosingTemplate = true },
                 snackbar = snackbar,
@@ -393,7 +399,7 @@ private fun VaultBrowser(
                 templatesFolder = templatesFolder(),
                 onTemplate = {
                     scope.launch { drawer.close() }
-                    onCapture(it)
+                    onCapture(it, null)
                 },
                 onNewTemplate = { namingTemplate = true },
                 onSettings = { fromDrawer(stack.open(Place.Settings)) },

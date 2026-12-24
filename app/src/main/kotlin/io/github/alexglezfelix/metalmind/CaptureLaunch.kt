@@ -11,6 +11,9 @@ object CaptureLaunch {
     /** El nombre de la plantilla con la que empieza. */
     const val EXTRA_TEMPLATE = "plantilla"
 
+    /** El tag que pide esa plantilla, si no se eligió a mano. */
+    const val EXTRA_TAG = "tag"
+
     /** El nombre de la plantilla que se va a escribir. */
     const val EXTRA_NEW_TEMPLATE = "plantilla_nueva"
 
@@ -27,9 +30,12 @@ object CaptureLaunch {
             .setAction(CaptureActivity.ACTION_CAPTURE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
-    /** Encima de Inicio: Atrás vuelve ahí. Con [template], empieza con esa plantilla. */
-    fun fromHome(context: Context, template: String? = null): Intent =
-        Intent(context, CaptureActivity::class.java).putExtra(EXTRA_FROM_HOME, true).putExtra(EXTRA_TEMPLATE, template)
+    /** Encima de Inicio: Atrás vuelve ahí. Con [template], empieza con esa plantilla; con [tag], porque la pide ese tag. */
+    fun fromHome(context: Context, template: String? = null, tag: String? = null): Intent =
+        Intent(context, CaptureActivity::class.java)
+            .putExtra(EXTRA_FROM_HOME, true)
+            .putExtra(EXTRA_TEMPLATE, template)
+            .putExtra(EXTRA_TAG, tag)
 
     /** Encima de Inicio, para escribir la plantilla nueva [name]. */
     fun newTemplate(context: Context, name: String): Intent =
