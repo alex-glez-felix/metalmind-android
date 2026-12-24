@@ -1,5 +1,6 @@
 package io.github.alexglezfelix.metalmind
 
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -51,6 +52,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -287,11 +289,13 @@ fun SearchPane(
 
 /** La nota abierta, con sus `#tag` y `[[links]]` llevando a la búsqueda. */
 @Composable
-fun OpenNote(state: SearchState, pins: PinnedNotes, modifier: Modifier = Modifier) {
+fun OpenNote(state: SearchState, tree: Uri, pins: PinnedNotes, modifier: Modifier = Modifier) {
     val id = state.openNote ?: return
     val note = state.index?.note(id)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val missingFormat = stringResource(R.string.link_missing)
+    EditorNotices(tree, state.snackbar, onChanged = state::refresh, onOpen = { if (it != state.openNote) state.open(it) })
     // Otra nota, desde arriba; al volver con Atrás, cada una donde iba.
     val scrolls = rememberSaveableStateHolder()
     val depth = state.opened.size
@@ -314,6 +318,7 @@ fun OpenNote(state: SearchState, pins: PinnedNotes, modifier: Modifier = Modifie
             onOpen = state::open,
             snackbar = state.snackbar,
             actions = { if (note != null) PinButton(pins, note.path) },
+            onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java)) },
             modifier = modifier,
         )
     }

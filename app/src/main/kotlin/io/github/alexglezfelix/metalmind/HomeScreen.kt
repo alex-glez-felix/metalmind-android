@@ -23,7 +23,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -167,6 +166,7 @@ private fun VaultBrowser(
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     InterruptedAppends(tree, editNotes(), onChanged = vault::refresh, onOpen = { stack = stack.open(Place.Note(it)) })
+    EditorNotices(tree, snackbar, onChanged = vault::refresh, onOpen = { if ((stack.current as? Place.Note)?.id != it) stack = stack.show(it) })
     fun fromDrawer(to: HomeStack) {
         scrolls.removeState(scrollKey(to))
         stack = to
@@ -231,11 +231,15 @@ private fun VaultBrowser(
         )
     }
 
-    // La nota del día: si está, se abre lista para agregarle; si no, se empieza
-    // en la captura, que la crea al guardar.
-    var appendTo by rememberSaveable { mutableStateOf<String?>(null) }
-    val readOnly = stringResource(R.string.daily_read_only)
-    val settingsLabel = stringResource(R.string.settings)
+    // La nota del día: si está, se abre para editarla desde el final; si no, se
+    // empieza en la captura, que la crea al guardar.
+    var startIn by rememberSaveable { mutableStateOf<String?>(null) }
+    var start by rememberSaveable { mutableStateOf<NoteStart?>(null) }
+    fun startNote(id: String, with: NoteStart) {
+        startIn = id
+        start = with
+        stack = stack.show(id)
+    }
     fun openToday() {
         val index = vault.index ?: return
         val drafts = CaptureDraft(context, CaptureDraft.Kind.Daily)
@@ -246,21 +250,13 @@ private fun VaultBrowser(
         val existing = DailyNote.find(index, unsaved?.name ?: path)
         when {
             existing == null || unsaved != null && !editNotes() -> onDaily(path, settings.template)
-            !editNotes() -> {
-                stack = stack.show(existing)
-                scope.launch {
-                    val result = snackbar.showSnackbar(readOnly, actionLabel = settingsLabel, duration = SnackbarDuration.Long)
-                    if (result == SnackbarResult.ActionPerformed) stack = stack.open(Place.Settings)
-                }
-            }
+            // Con el ajuste apagado, ahí mismo se explica.
+            unsaved == null -> startNote(existing, NoteStart.Edit)
             else -> scope.launch {
-                if (unsaved != null) {
-                    // La nota llegó mientras tanto: lo escrito pasa a ser algo por agregarle.
-                    withContext(Dispatchers.IO) { Appending.get(context).keep(Appending.uri(tree, existing), unsaved.text) }
-                    drafts.save(Writing(""))
-                }
-                appendTo = existing
-                stack = stack.show(existing)
+                // La nota llegó mientras tanto: lo escrito pasa a ser algo por agregarle.
+                withContext(Editing.disk) { Appending.get(context).keep(Appending.uri(tree, existing), unsaved.text) }
+                drafts.save(Writing(""))
+                startNote(existing, NoteStart.Append)
             }
         }
     }
@@ -302,8 +298,12 @@ private fun VaultBrowser(
                 id = id,
                 pins = pins,
                 snackbar = snackbar,
-                appendNow = appendTo == id,
-                onAppending = { appendTo = null },
+                start = start.takeIf { startIn == id },
+                onStarted = {
+                    startIn = null
+                    start = null
+                },
+                onSettings = { stack = stack.open(Place.Settings) },
                 onBack = ::back,
                 // Por su alias lleva al tag, con el nombre del tag.
                 onTag = { stack = stack.open(Place.Notes(NoteSource.Tagged(vault.index?.knownTag(it) ?: it))) },
@@ -484,8 +484,9 @@ private fun BrowsedNote(
     id: String,
     pins: PinnedNotes,
     snackbar: SnackbarHostState,
-    appendNow: Boolean,
-    onAppending: () -> Unit,
+    start: NoteStart?,
+    onStarted: () -> Unit,
+    onSettings: () -> Unit,
     onBack: () -> Unit,
     onTag: (String) -> Unit,
     onLink: (String) -> Unit,
@@ -513,8 +514,9 @@ private fun BrowsedNote(
                 PinButton(pins, note.path)
             }
         },
-        appendNow = appendNow,
-        onAppending = onAppending,
+        onSettings = onSettings,
+        start = start,
+        onStarted = onStarted,
         modifier = modifier,
     )
 }

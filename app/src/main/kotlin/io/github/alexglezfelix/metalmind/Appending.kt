@@ -74,16 +74,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Lo único de la app que cambia notas que ya existen; solo con [VaultSettings.editNotes]. Uno por proceso. */
+/** Agregar al final de las notas; solo con [VaultSettings.editNotes]. Uno por proceso. */
 object Appending {
     private var instance: NoteAppender? = null
+    private var writer: NoteWriter? = null
 
     @Synchronized
     fun get(context: Context): NoteAppender = instance ?: run {
+        val writer = writer(context)
+        NoteAppender(writer, drafts(context)).also {
+            instance = it
+            Editing.create(context, writer, it)
+        }
+    }
+
+    /** El único que escribe en notas que ya existen: también lo usa el editor ([Editing]). */
+    @Synchronized
+    fun writer(context: Context): NoteWriter = writer ?: run {
         val app = context.applicationContext
         // En los archivos de la app y no en su caché: el sistema la vacía cuando quiere.
-        NoteAppender(NoteWriter(SafNoteFiles(app.contentResolver), FileEditJournal(File(app.filesDir, "ediciones"))), drafts(app))
-            .also { instance = it }
+        NoteWriter(SafNoteFiles(app.contentResolver), FileEditJournal(File(app.filesDir, "ediciones"))).also { writer = it }
     }
 
     private var shared: AppendDrafts? = null
@@ -170,15 +180,23 @@ class AppendState(val note: String, private val drafts: AppendDrafts) {
     }
 }
 
-/** `null` si no se permite modificar notas o no hay ninguna. */
-@OptIn(FlowPreview::class)
+/** La URI de [note] para escribir en ella; `null` si no se permite modificar notas o no hay ninguna. */
 @Composable
-fun rememberAppendState(note: IndexedNote?): AppendState? {
+fun rememberEditableUri(note: IndexedNote?): String? {
     val context = LocalContext.current
     fun allowedFolder() = VaultSettings(context).run { if (editNotes) folder else null }
     var tree by remember { mutableStateOf(allowedFolder()) }
+    // En Ajustes, que puede ser otra pantalla, se enciende y se apaga.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tree = allowedFolder() }
-    val uri = note?.let { tree?.let { folder -> Appending.uri(folder, it.id) } } ?: return null
+    return note?.let { tree?.let { folder -> Appending.uri(folder, it.id) } }
+}
+
+/** Lo que se está agregando a la nota [uri]; `null` sin ella. */
+@OptIn(FlowPreview::class)
+@Composable
+fun rememberAppendState(uri: String?): AppendState? {
+    val context = LocalContext.current
+    if (uri == null) return null
     val state = remember(uri) { AppendState(uri, Appending.drafts(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { state.refresh() }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { state.keep() }
@@ -228,7 +246,7 @@ fun AppendBar(state: AppendState, noteText: String, index: VaultIndex, onDone: (
         state.saving = true
         scope.launch {
             // Aunque se salga de la nota, lo empezado termina.
-            val result = withContext(NonCancellable + Dispatchers.IO) { Appending.get(context).append(state.note, text) }
+            val result = withContext(NonCancellable + Editing.disk) { Appending.get(context).append(state.note, text) }
             if (result == AppendResult.Saved) {
                 state.added(text)
             } else if (state.field.text == text) {
@@ -306,14 +324,15 @@ fun InterruptedAppends(tree: Uri, allowed: Boolean, onChanged: () -> Unit, onOpe
     val scope = rememberCoroutineScope()
     var left by remember(tree) { mutableStateOf(emptyList<Interrupted>()) }
     LaunchedEffect(tree, allowed) {
-        left = if (!allowed) emptyList() else withContext(Dispatchers.IO) { Appending.get(context).interrupted { Appending.id(tree, it) != null } }
+        if (allowed) Editing.recover(context, tree) else Editing.lookAgain(context)
+        left = if (!allowed) emptyList() else withContext(Editing.disk) { Appending.get(context).interrupted { Appending.id(tree, it) != null } }
         if (allowed) onChanged()
     }
     val lost = left.firstOrNull() ?: return
     fun done(then: () -> Unit = {}, action: NoteAppender.() -> Unit) {
         scope.launch {
             try {
-                withContext(NonCancellable + Dispatchers.IO) { Appending.get(context).action() }
+                withContext(NonCancellable + Editing.disk) { Appending.get(context).action() }
             } catch (_: IOException) {
                 // La nota no se pudo devolver a como estaba: sigue anotado, y se pregunta otra vez al abrir la app.
             }

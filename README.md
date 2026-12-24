@@ -2,7 +2,7 @@
 
 App de Android para **capturar notas rápido** en un vault de [Metalmind](https://github.com/alex-glez-felix/metalmind) y **consultarlas** sin abrir la laptop.
 
-El icono abre [Inicio](#inicio): tus notas fijadas y las recientes, con un panel lateral para ir por carpetas y tags. El widget, el tile de Ajustes rápidos y *Compartir* abren directo el campo de texto con el teclado arriba: escribes, guardas, y queda lista para la siguiente. Las notas se leen aquí y, si lo permites, se les [agrega texto al final](#agregar-al-final-de-una-nota); lo demás se hace en el escritorio.
+El icono abre [Inicio](#inicio): tus notas fijadas y las recientes, con un panel lateral para ir por carpetas y tags. El widget, el tile de Ajustes rápidos y *Compartir* abren directo el campo de texto con el teclado arriba: escribes, guardas, y queda lista para la siguiente. Las notas se leen aquí y, si lo permites, se [editan](#editar-una-nota); renombrarlas, moverlas o borrarlas se hace en el escritorio.
 
 No sincroniza nada por su cuenta: escribe cada captura como un archivo `.md` **nuevo** en una carpeta del vault, y la sincronización la hace la herramienta que ya uses (Syncthing, git). Mientras no enciendas *Permitir modificar notas*, nunca cambia un archivo que ya existe, así que no provoca conflictos. Sin tags, la nota cae al buzón.
 
@@ -69,9 +69,9 @@ La plantilla que pide la página de un tag no está en el teléfono.
 
 ### Nota del día
 
-**Nota de hoy**, arriba en Inicio, abre la de hoy lista para agregarle algo al final. Si todavía no existe, abre la captura con su plantilla y el archivo se crea **al guardar**: sin escribir nada no queda una nota vacía, tampoco si la plantilla ya trae texto. Hoy es el día en la zona horaria del teléfono.
+**Nota de hoy**, arriba en Inicio, abre la de hoy en el [editor](#editar-una-nota), con el cursor al final. Si todavía no existe, abre la captura con su plantilla y el archivo se crea **al guardar**: sin escribir nada no queda una nota vacía, tampoco si la plantilla ya trae texto. Hoy es el día en la zona horaria del teléfono.
 
-- **Agregar a la que ya existe** necesita [Permitir modificar notas](#agregar-al-final-de-una-nota). Con el ajuste apagado se abre para leer, y lo dice.
+- **Seguir escribiendo en la que ya existe** necesita *Permitir modificar notas*. Con el ajuste apagado se abre para leer, con un botón que lleva a él.
 - **Lo que quede sin guardar** sigue ahí, con *Sin guardar* en Inicio, y se guarda en el día en que se empezó, aunque ya sea otro.
 - **Si la nota llega de otro equipo mientras escribes**, no se pisa ni se crea otra: toca *Nota de hoy* y lo escrito está al pie de la que llegó, para que lo guardes.
 
@@ -117,7 +117,7 @@ Sobre el teclado hay una barra con negrita, cursiva, lista, checkbox y código. 
 
 - **Negrita, cursiva y código** envuelven lo seleccionado; con varias líneas, el código va en un bloque ```` ``` ````. Si lo seleccionado ya tiene ese formato (o una parte), lo quitan. Sin selección escriben el par de marcas con el cursor en medio, y al tocar otra vez el cursor sale del par para seguir escribiendo sin formato.
 - **Lista y checkbox** se ponen al inicio del renglón (o de todos los seleccionados), y tocar otra vez los quita. Una lista pasa a checkbox y al revés. Con el cursor al final de un elemento, empiezan otro debajo, igual que `Enter`; tocar otra vez en ese elemento vacío lo borra. Para quitarle la marca a un elemento con texto, pon el cursor dentro del renglón.
-- `Enter` tras un elemento empieza otro igual, y en uno vacío termina la lista. Vale con el teclado en pantalla y con uno físico.
+- `Enter` tras un elemento empieza otro igual (en una lista con números, el que sigue), y en uno vacío termina la lista. Vale con el teclado en pantalla y con uno físico.
 
 | Atajo | Formato |
 | --- | --- |
@@ -146,7 +146,7 @@ Tocar un resultado abre la nota para [leerla](#leer-una-nota). Atrás, o `Esc`, 
 Las notas se abren para leer, con el markdown renderizado como en la vista de lectura de Obsidian: encabezados, **negrita**, *cursiva*, ~~tachado~~, `==resaltado==`, código, listas, citas y líneas horizontales; los comentarios `%% %%` no se ven y el HTML se muestra tal cual. Cada línea de la nota es una línea en pantalla, como se escribió. Lo que está a medias (una tabla sin su separadora, una valla sin cerrar) se ve como está escrito.
 
 - **Tablas**: con la alineación de cada columna (`:--`, `:-:`, `--:`) y formato, links y `<br>` dentro de las celdas. Si no caben, se desplazan de lado. Son las mismas que reconoce Metalmind: un `|` escapado (`\|`) o dentro de código, de una fórmula o de un `[[link|alias]]` no separa celdas.
-- **Tareas**: una casilla marcada con lo que sea (`[x]`, `[-]`) cuenta como hecha, como en Obsidian. Aquí todavía no se pueden marcar.
+- **Tareas**: una casilla marcada con lo que sea (`[x]`, `[-]`) cuenta como hecha, como en Obsidian. Al leer todavía no se pueden marcar; en el [editor](#editar-una-nota), sí.
 - **Citas y callouts**, anidados, con el color y el icono de cada tipo. Los plegables (`> [!note]-`) se ven abiertos.
 - **Código**: las líneas largas no se parten, se desplazan de lado. El botón lo copia entero.
 - **Imágenes** del vault: `![[foto.png]]`, `![[foto.png|300]]` (el ancho) y `![texto](fotos/foto.png)`. Se buscan por nombre o ruta, como los links, y desde la carpeta de la nota con `./` o `../`. En medio de un texto queda su nombre y la imagen va debajo del renglón. Las `svg` no se pueden mostrar, y las de internet (`![](https://…)`) son un link: la app no tiene red.
@@ -158,9 +158,18 @@ Las notas se abren para leer, con el markdown renderizado como en la vista de le
 - Los links a la web (`[texto](https://…)`, `<https://…>` o una URL suelta) se abren en el navegador.
 - El texto se puede seleccionar y copiar (sin las marcas de markdown; una fórmula se copia como su LaTeX). Una selección no pasa de lo que cabe en pantalla: al alejarse de donde empieza, se pierde.
 
+### Editar una nota
+
+El **lápiz** de una nota abierta la edita entera, con el markdown a la vista y las mismas sugerencias, listas y formato que la captura. Hace falta encender **Ajustes → Permitir modificar notas**, que viene apagado; si no lo está, el mismo botón lo explica y lleva ahí.
+
+- **Se guarda al salir** de la nota o de la app, y con **✓** (o `Ctrl+S`) sin salir. No a cada tecla: así, si llega un cambio de otro equipo mientras escribes, Syncthing lo entrega limpio y lo junta la app, en vez de dejar una copia en conflicto.
+- **Si la nota cambió por fuera**, se juntan los dos cambios cuando no se tocan, y lo dice; *Separar* devuelve la nota a como llegó y deja lo tuyo sin guardar. Si los dos cambiaron lo mismo, no se escribe nada y lo tuyo queda en borrador.
+- **Lo escrito no se pierde**: vive en la app hasta comprobar que está en el archivo. Una nota con algo así dice *Sin guardar* en las listas, y abrirla vuelve al editor donde estabas. *Descartar cambios*, en el menú, lo olvida.
+- **Lo que no tocas queda byte a byte**: saltos de línea, acentos y BOM.
+
 ### Agregar al final de una nota
 
-Con **Ajustes → Permitir modificar notas**, que viene apagado, una nota abierta tiene un botón **+**: abre un campo al pie, con las mismas sugerencias y formato que la captura, y lo que escribas queda al final de la nota, tal cual.
+El **+** chico de una nota abierta es un atajo: abre un campo al pie, y lo que escribas queda al final de la nota, tal cual. Necesita el mismo ajuste.
 
 > **Antes de usarlo con tu vault de verdad**, activa el versionado de Syncthing en la computadora **y** en el teléfono (carpeta → *Versiones de archivos*). Viene apagado, y sin él no hay cómo recuperar la versión anterior de una nota. Si quieres probar antes, hazlo en una carpeta aparte.
 
@@ -332,10 +341,10 @@ Con git funciona igual: elige la carpeta del clon (por ejemplo, la de Termux o l
 
 ## Desarrollo
 
-- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, sus páginas y de quién cuelga cada uno (`TagPage`, `TagGraph`), los íconos (`Tabler`, el mismo archivo que trae el escritorio), las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), las plantillas (`NoteTemplate`, `DateFormat`, `NoteTitle`), crear tags y plantillas sin pisar (`NewFile`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
+- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, sus páginas y de quién cuelga cada uno (`TagPage`, `TagGraph`), los íconos (`Tabler`, el mismo archivo que trae el escritorio), las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), las plantillas (`NoteTemplate`, `DateFormat`, `NoteTitle`), crear tags y plantillas sin pisar (`NewFile`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`. Las del editor corren historias al azar; con `-Pazar=largo`, millones, en varios minutos.
 - `app/`: la app, Jetpack Compose. Lee y escribe en la carpeta con el Storage Access Framework. Cuándo hay dos paneles y cómo se mueven las flechas por la lista están en `Panes`, con tests JVM: `./gradlew :app:testDebugUnitTest`.
 
-- Editar notas que ya existen (`NoteEditor`, `NoteWriter` y `FileEditJournal` en `core`, `SafNoteFiles` en `app`). Lo usa *agregar al final* (`NoteAppender` en `core`, `Appending` en `app`), que guarda lo escrito hasta comprobar que quedó en la nota. El porqué y el plan, en [docs/edicion.md](docs/edicion.md). `NoteWriterDeviceTest` lo prueba en el almacenamiento de verdad, con el shell reemplazando y borrando la nota en medio: necesita un dispositivo con la carpeta ya elegida en la app; sin ella, se salta.
+- Editar notas que ya existen (`NoteEditor`, `NoteWriter` y `FileEditJournal` en `core`, `SafNoteFiles` en `app`). Lo usan *agregar al final* (`NoteAppender` en `core`, `Appending` en `app`) y el editor: `NoteMerge` junta, `NoteEditing` guarda y cuida el borrador, y `EditorField` es el campo, un `EditText` porque el de Compose va lento con notas largas. El porqué y el plan, en [docs/edicion.md](docs/edicion.md). `NoteWriterDeviceTest` lo prueba en el almacenamiento de verdad, con el shell reemplazando y borrando la nota en medio: necesita un dispositivo con la carpeta ya elegida en la app; sin ella, se salta.
 - `app/src/main/cpp/`: el puente JNI con whisper.cpp. CMake baja la versión fijada (con su SHA-256) y compila ggml con una variante por cada familia de CPU ARM (dotprod, fp16, i8mm, SVE…); al arrancar se carga la mejor que tenga el teléfono. El código nativo se compila en Release (`-O3`) también en el APK debug: sin optimizar, whisper va unas 30 veces más lento (en el emulador, 199 s contra 7 s para 24 s de audio). CI lo comprueba. Whisper usa un hilo por núcleo sin contar los pequeños (`TranscribeThreads`), nunca más que los núcleos disponibles: con un hilo de más, cada paso espera al que no tiene núcleo y tarda decenas de veces más. Hace falta el NDK (`ndk;27.3.13750724`) y CMake 3.31.6 del SDK; Gradle los instala si faltan y aceptaste las licencias. Solo `arm64-v8a` (teléfonos) y `x86_64` (emulador).
 
 - Las fórmulas las compone RaTeX (`io.github.erweixin:ratex-android`), código nativo con las fuentes de KaTeX: suma unos 5 MB al APK. Corre en su propio hilo, con pila de sobra. `FormulasDeviceTest` (en un emulador o un teléfono, `./gradlew connectedDebugAndroidTest`) comprueba que compone las mismas fórmulas que el escritorio y que ninguna rota cierra la app; CI no la corre.

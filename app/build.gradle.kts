@@ -85,7 +85,10 @@ android {
     }
 
     testOptions {
-        unitTests.all { it.useJUnitPlatform() }
+        unitTests.all {
+            it.useJUnitPlatform()
+            it.systemProperty("azar", providers.gradleProperty("azar").getOrElse(""))
+        }
     }
 
     packaging {
@@ -116,6 +119,7 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
+    testImplementation(libs.kotlinx.coroutines.test)
     testRuntimeOnly(libs.junit.platform.launcher)
 
     // La prueba de whisper en un emulador o teléfono; CI no la corre (ver README).

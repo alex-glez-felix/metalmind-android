@@ -52,14 +52,11 @@ sealed interface Format {
     data class Wrap(val style: Inline) : Format
     data class Lines(val block: Block) : Format
 
-    fun apply(value: TextFieldValue): TextFieldValue {
-        val start = value.selection.min
-        val end = value.selection.max
-        val done = when (this) {
-            is Wrap -> Formatting.inline(value.text, start, end, style)
-            is Lines -> Formatting.block(value.text, start, end, block)
-        }
-        return done.toValue()
+    fun apply(value: TextFieldValue): TextFieldValue = apply(value.text, value.selection.min, value.selection.max).toValue()
+
+    fun apply(text: String, start: Int, end: Int): Formatted = when (this) {
+        is Wrap -> Formatting.inline(text, start, end, style)
+        is Lines -> Formatting.block(text, start, end, block)
     }
 
     companion object {

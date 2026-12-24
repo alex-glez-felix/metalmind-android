@@ -231,7 +231,7 @@
     <string name="append_lost_forget">Olvidarlo</string>
     <string name="settings_edit">Notas que ya existen</string>
     <string name="settings_edit_allow">Permitir modificar notas</string>
-    <string name="settings_edit_explain">Para agregar texto al final de una nota abierta. Si el vault se sincroniza con Syncthing, activa antes su versionado en la computadora y en el teléfono: sin él no hay cómo recuperar la versión anterior de una nota.</string>
+    <string name="settings_edit_explain">Para editar una nota o agregarle texto al final. Si el vault se sincroniza con Syncthing, activa antes su versionado en la computadora y en el teléfono: sin él no hay cómo recuperar la versión anterior de una nota.</string>
     <!-- Nota del día -->
     <string name="daily">Nota de hoy</string>
     <string name="daily_unsaved">Sin guardar</string>
@@ -239,7 +239,6 @@
     <string name="daily_other_day">Esto quedó sin guardar el %1$s, y se guardará en la nota de ese día.</string>
     <string name="daily_taken">La nota de ese día ya existe. Toca «Nota de hoy» para agregarle lo que escribiste.</string>
     <string name="daily_taken_off">La nota de ese día ya existe. Para agregarle esto, enciende «Permitir modificar notas» en Ajustes.</string>
-    <string name="daily_read_only">Para escribir en la nota de hoy, permite modificar notas.</string>
     <string name="daily_folder">Carpeta</string>
     <string name="daily_folder_root">La raíz del vault</string>
     <string name="daily_folder_label">Dentro del vault; vacía es la raíz</string>
@@ -252,4 +251,33 @@
     <string name="daily_today">Hoy: %1$s</string>
     <string name="daily_wrong">Así no da un archivo del vault.</string>
     <string name="settings_daily_explain">Los mismos ajustes que daily en el escritorio. Esa configuración no se sincroniza: si allá la cambiaste, pon aquí lo mismo.</string>
+    <!-- El editor -->
+    <string name="edit">Editar</string>
+    <string name="edit_off">Escribir en notas que ya existen</string>
+    <string name="edit_off_explain">Viene apagado: hasta ahora la app solo creaba notas nuevas. Se enciende en Ajustes, con «Permitir modificar notas».\n\nSi este vault se sincroniza con Syncthing, activa antes su versionado en los dos equipos: es lo que permite recuperar una versión anterior.</string>
+    <string name="edit_off_settings">Ir a Ajustes</string>
+    <string name="not_now">Ahora no</string>
+    <string name="editor_more">Más opciones</string>
+    <string name="editor_saved">Guardada</string>
+    <string name="editor_joined">Se juntó con lo que cambió en otro equipo.</string>
+    <string name="editor_unjoin">Separar</string>
+    <string name="editor_undone">La nota volvió a como llegó. Lo tuyo sigue aquí, sin guardar.</string>
+    <string name="editor_undo_failed">La nota ya cambió otra vez: no se deshizo.</string>
+    <string name="editor_conflict">Lo mismo cambió en otro equipo. No se guardó: lo tuyo sigue en borrador.</string>
+    <string name="editor_gone">La nota ya no está en el vault. Lo que escribiste sigue en borrador.</string>
+    <string name="editor_failed">No se guardó. Lo que escribiste sigue en borrador.</string>
+    <string name="editor_failed_because">No se guardó: %1$s. Lo que escribiste sigue en borrador.</string>
+    <string name="editor_only_here">No se guardó, ni cupo como borrador. Lo que escribiste solo está en la pantalla del editor: no cierres la app.</string>
+    <string name="editor_about">%1$s: %2$s</string>
+    <string name="editor_stuck">Todavía no se cierra</string>
+    <string name="editor_stuck_explain">No se pudo guardar la nota, ni dejar un borrador: puede que el teléfono no tenga espacio. Lo que escribiste solo está en esta pantalla. Libera espacio y vuelve a intentarlo, o cópialo a otro lado.</string>
+    <string name="editor_retry">Intentar otra vez</string>
+    <string name="editor_copy_all">Copiar todo</string>
+    <string name="editor_copied">Copiado</string>
+    <string name="editor_copy_failed">Es demasiado largo para copiarlo de una vez.</string>
+    <string name="editor_discard_failed">La nota quedó a medias y no se pudo devolver a como estaba. No se descartó nada: vuelve a intentarlo.</string>
+    <string name="editor_open_failed">No se pudo abrir para editar: %1$s</string>
+    <string name="editor_discard">Descartar cambios</string>
+    <string name="editor_discard_explain">Se olvida lo que escribiste desde la última vez que se guardó. La nota queda como está en el vault.</string>
+    <string name="editor_discard_confirm">Descartar</string>
 </resources>

@@ -103,7 +103,8 @@ object Formatting {
     /**
      * Lo que hace Enter en una lista: si [cursor] quedó
      * justo tras un salto de línea que sigue a un elemento, el nuevo renglón
-     * empieza con la misma marca (`-`, `*` o `+`; un checkbox, sin marcar); si el elemento
+     * empieza con la misma marca (`-`, `*` o `+`; un checkbox, sin marcar) o
+     * con el número que sigue; si el elemento
      * estaba vacío (y no queda nada tras el cursor), se quita su marca y el
      * salto, y la lista termina ahí.
      * `null` si no hay nada que hacer.
@@ -111,14 +112,19 @@ object Formatting {
     fun newline(text: String, cursor: Int): Formatted? {
         if (cursor < 1 || cursor > text.length || text[cursor - 1] != '\n') return null
         val previous = Line.parse(text, lineStart(text, cursor - 1))
-        previous.kind ?: return null
-        if (previous.contentStart == previous.end && lineEnd(text, cursor) == cursor) {
+        val numbered = if (previous.kind == null) NUMBERED.matchAt(text.substring(previous.markerStart, previous.end), 0) else null
+        if (previous.kind == null && numbered == null) return null
+        val content = if (numbered == null) previous.contentStart else previous.markerStart + numbered.value.length
+        if (content == previous.end && lineEnd(text, cursor) == cursor) {
             val out = text.substring(0, previous.start) + text.substring(cursor)
             return Formatted(out, previous.start, previous.start)
         }
-        val item = previous.indent + previous.next()
+        val item = previous.indent + (numbered?.destructured?.let { (n, mark, task) -> "${n.toInt() + 1}$mark${if (task.isEmpty()) "" else "[ ] "}" } ?: previous.next())
         return Formatted(text.substring(0, cursor) + item + text.substring(cursor), cursor + item.length, cursor + item.length)
     }
+
+    /** `1. `, `2) ` o `3. [x] `; hasta ocho cifras, que caben en un número. */
+    private val NUMBERED = Regex("(\\d{1,8})([.)] )(\\[[ xX]\\] )?")
 
     /**
      * [newline] si de [old] (con la selección de [start] a [end]) a [new] (con
