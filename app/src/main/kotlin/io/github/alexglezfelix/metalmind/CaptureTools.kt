@@ -85,11 +85,17 @@ sealed interface Format {
     }
 }
 
-/** Con Enter tras un elemento de lista, el renglón nuevo sigue la lista. */
+/** Con Enter tras un elemento de lista, el renglón nuevo sigue la lista; en uno vacío, la termina. */
 fun continueList(old: TextFieldValue, new: TextFieldValue): TextFieldValue {
     if (!new.selection.collapsed) return new
-    return Formatting.typedNewline(old.text, old.selection.min, old.selection.max, new.text, new.selection.end)
-        ?.toValue() ?: new
+    return Formatting.typedNewline(
+        old.text,
+        old.selection.min,
+        old.selection.max,
+        new.text,
+        new.selection.end,
+        composing = old.composition?.min,
+    )?.toValue() ?: new
 }
 
 private fun Formatted.toValue() = TextFieldValue(text, TextRange(start, end))

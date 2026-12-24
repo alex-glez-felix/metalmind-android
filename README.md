@@ -18,7 +18,7 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
 ## Uso
 
 1. La primera vez, toca **Elegir carpeta del vault** y elige la carpeta donde quieres las capturas (la raíz del vault u otra dentro de él). El permiso queda guardado. Las notas de voz dejan su audio en `recordings/` dentro de esa carpeta.
-2. En Inicio, toca **+** para escribir una nota. Guarda con el botón o con la tecla de acción del teclado (con teclado físico, `Ctrl+Enter`). La tecla de acción guarda en vez de saltar de línea: para notas de varias líneas, pega el texto. Con el teléfono acostado y el teclado abierto, el botón pasa a la barra de formato, para no tapar los de arriba.
+2. En Inicio, toca **+** para escribir una nota. `Enter` escribe un salto de línea; se guarda con el botón o, con teclado físico, con `Ctrl+Enter`. Con el teléfono acostado y el teclado abierto, el botón pasa a la barra de formato, para no tapar los de arriba.
 3. Para cambiar de carpeta: el panel lateral → **Ajustes** → **Cambiar carpeta**.
 
 ### Inicio
@@ -32,6 +32,7 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
   - **Todas las notas**.
   - **Carpetas**, plegables. El número y la lista incluyen las subcarpetas. Las que no tienen notas (`recordings/`, por ejemplo) no salen.
   - **Tags**, de los que están en más notas a los que menos, con las mismas reglas que las [sugerencias](#tags).
+  - Tocar el encabezado de **Carpetas** o de **Tags** pliega la sección entera. La app recuerda cómo quedaron.
   - **Ajustes**: la carpeta del vault y qué se ve **al abrir la app** desde su icono, *Inicio* o *Captura*.
 - **Atrás** deshace el camino: de la nota a la lista de donde vino, de ahí a Inicio, y de Inicio afuera. Los `[[links]]` y `#tags` de una nota se deshacen uno a uno.
 
@@ -58,8 +59,8 @@ Tocar una escribe `[[nombre]]` como lo escribe Metalmind: solo el nombre si bast
 Sobre el teclado hay una barra con negrita, cursiva, lista, checkbox y código. Escribe markdown plano (`**negrita**`, `*cursiva*`, `- `, `- [ ] `, `` `código` ``), así que la nota queda igual en el escritorio:
 
 - **Negrita, cursiva y código** envuelven lo seleccionado; con varias líneas, el código va en un bloque ```` ``` ````. Si lo seleccionado ya tiene ese formato (o una parte), lo quitan. Sin selección escriben el par de marcas con el cursor en medio, y al tocar otra vez el cursor sale del par para seguir escribiendo sin formato.
-- **Lista y checkbox** se ponen al inicio del renglón (o de todos los seleccionados), y tocar otra vez los quita. Una lista pasa a checkbox y al revés. Con el cursor al final de un elemento, empiezan otro debajo (la tecla de acción del teclado guarda, y así se escribe una lista en el teléfono); tocar otra vez en ese elemento vacío lo borra. Para quitarle la marca a un elemento con texto, pon el cursor dentro del renglón.
-- Con teclado físico, `Enter` tras un elemento empieza otro igual, y `Enter` en uno vacío termina la lista.
+- **Lista y checkbox** se ponen al inicio del renglón (o de todos los seleccionados), y tocar otra vez los quita. Una lista pasa a checkbox y al revés. Con el cursor al final de un elemento, empiezan otro debajo, igual que `Enter`; tocar otra vez en ese elemento vacío lo borra. Para quitarle la marca a un elemento con texto, pon el cursor dentro del renglón.
+- `Enter` tras un elemento empieza otro igual, y en uno vacío termina la lista. Vale con el teclado en pantalla y con uno físico.
 
 | Atajo | Formato |
 | --- | --- |
