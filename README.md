@@ -160,7 +160,7 @@ Las notas se abren para leer, con el markdown renderizado como en la vista de le
 
 ### Editar una nota
 
-El **lápiz** de una nota abierta la edita entera, con el markdown a la vista y las mismas sugerencias, listas y formato que la captura. Hace falta encender **Ajustes → Permitir modificar notas**, que viene apagado; si no lo está, el mismo botón lo explica y lleva ahí.
+El **lápiz** de una nota abierta la edita entera, por donde la estabas leyendo, con el markdown a la vista y las mismas sugerencias, listas y formato que la captura. Se puede deshacer y rehacer con los botones o con `Ctrl+Z` y `Ctrl+Shift+Z`, mientras la nota siga abierta. Hace falta encender **Ajustes → Permitir modificar notas**, que viene apagado; si no lo está, el mismo botón lo explica y lleva ahí.
 
 - **Se guarda al salir** de la nota o de la app, y con **✓** (o `Ctrl+S`) sin salir. No a cada tecla: así, si llega un cambio de otro equipo mientras escribes, Syncthing lo entrega limpio y lo junta la app, en vez de dejar una copia en conflicto.
 - **Si la nota cambió por fuera**, se juntan los dos cambios cuando no se tocan, y lo dice; *Separar* devuelve la nota a como llegó y deja lo tuyo sin guardar, con lo que hayas escrito después. Si los dos cambiaron lo mismo, no se escribe nada: se ven solo esos lugares, con las dos versiones, y eliges una o las dos. También puedes dejarlo para después o guardar lo tuyo en otra nota.

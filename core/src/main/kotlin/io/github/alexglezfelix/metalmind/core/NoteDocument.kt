@@ -123,7 +123,27 @@ sealed interface Block {
 data class Heading(val level: Int, val text: String, val block: Int)
 
 /** Una nota lista para leer (ver [NoteMarkdown]). */
-class NoteDocument(val blocks: List<Block>) {
+class NoteDocument(
+    val blocks: List<Block>,
+    /** El renglón de la nota (desde cero) donde empieza cada bloque. */
+    private val firstLines: List<Int> = emptyList(),
+    private val lineCount: Int = 0,
+) {
+    /** El renglón que va [fraction] adentro del bloque [block], más o menos: un renglón largo ocupa varios en pantalla. */
+    fun line(block: Int, fraction: Float): Int {
+        val first = firstLines.getOrNull(block) ?: return 0
+        return first + (length(block) * fraction).toInt().coerceIn(0, maxOf(0, length(block) - 1))
+    }
+
+    /** El bloque donde está el renglón [line], y qué tan adentro. Lo de [line], al revés. */
+    fun place(line: Int): Pair<Int, Float> {
+        val block = firstLines.indexOfLast { it <= line }
+        if (block < 0) return 0 to 0f
+        return block to ((line - firstLines[block]).toFloat() / maxOf(1, length(block))).coerceIn(0f, 1f)
+    }
+
+    private fun length(block: Int) = (firstLines.getOrNull(block + 1) ?: lineCount) - firstLines[block]
+
     /** Los encabezados en orden, sin los de dentro de una cita. */
     val headings: List<Heading> = blocks.mapIndexedNotNull { n, block ->
         if (block is Block.Heading && block.frame.quotes.isEmpty()) Heading(block.level, block.rich.text, n) else null

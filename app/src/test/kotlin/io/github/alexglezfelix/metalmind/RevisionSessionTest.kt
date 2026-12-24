@@ -4,13 +4,17 @@ import io.github.alexglezfelix.metalmind.core.AppendDrafts
 import io.github.alexglezfelix.metalmind.core.EditorResult
 import io.github.alexglezfelix.metalmind.core.FileEditJournal
 import io.github.alexglezfelix.metalmind.core.FileNoteDrafts
+import io.github.alexglezfelix.metalmind.core.LocalEdit
+import io.github.alexglezfelix.metalmind.core.MergeChoice
 import io.github.alexglezfelix.metalmind.core.NoteAppender
 import io.github.alexglezfelix.metalmind.core.NoteDraft
 import io.github.alexglezfelix.metalmind.core.NoteDrafts
 import io.github.alexglezfelix.metalmind.core.NoteEditing
 import io.github.alexglezfelix.metalmind.core.NoteFiles
 import io.github.alexglezfelix.metalmind.core.NoteHandle
+import io.github.alexglezfelix.metalmind.core.NoteVersion
 import io.github.alexglezfelix.metalmind.core.NoteWriter
+import io.github.alexglezfelix.metalmind.core.Rewrite
 import java.io.File
 import java.io.IOException
 import kotlin.test.AfterTest
@@ -28,7 +32,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.io.TempDir
 
-/** Revisión independiente del editor, con las clases de la pantalla y un vault en memoria. S2 llega con la historia de deshacer; S6 y S7 están en [RevisionAppendTest]. */
+/** Revisión independiente del editor, con las clases de la pantalla y un vault en memoria. S6 y S7 están en [RevisionAppendTest]. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RevisionSessionTest {
     @TempDir
@@ -101,6 +105,24 @@ class RevisionSessionTest {
         settle()
         val everywhere = listOf(session.field.text, drafts.load("nota")?.text.orEmpty(), vault.text)
         assertTrue(everywhere.any { "una idea nueva" in it }, "no está en el campo, ni en el borrador, ni en la nota: $everywhere")
+    }
+
+    @Test
+    fun `S2 resolver un choque olvida la historia de deshacer`() = runBlocking {
+        val vault = Vault("uno\ndos\ntres\n")
+        val session = open(editing(vault))
+        // La pantalla del choque quita el campo: la historia sigue y el texto se cambia sin él.
+        session.field.history.edited(4, "dos", "DOS y algo más", 0)
+        session.type("uno\nDOS y algo más\ntres\n")
+        vault.text = "primero, un párrafo largo que llegó de la computadora\nuno\nDos.\ntres\n"
+        val conflict = assertIs<EditorResult.Conflict>(session.save())
+        val answers = Rewrite.Answers(NoteVersion.of(conflict.theirs), conflict.merged.conflicts.map { MergeChoice.Both })
+        assertIs<EditorResult.Saved>(session.save(answers))
+        val shown = session.field.text
+        assertEquals(vault.text, shown)
+        // Lo que haría el botón de deshacer con el campo otra vez en pantalla.
+        val undone = session.field.history.undo().fold(shown) { text, edit: LocalEdit -> text.replaceRange(edit.start, edit.end, edit.text) }
+        assertEquals(shown, undone, "deshacer cambió renglones que no eran suyos")
     }
 
     @Test

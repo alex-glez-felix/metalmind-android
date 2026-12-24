@@ -38,6 +38,11 @@ object NoteMarkdown {
     private class Parser(val src: String) {
         private val blocks = ArrayList<Block>()
 
+        /** El renglón de cada bloque, contado desde el cuerpo; el de ahora y el del texto que se está armando. */
+        private val firstLines = ArrayList<Int>()
+        private var current = 0
+        private var textFrom = 0
+
         /** El texto que se está armando; [flush] lo vuelve un bloque. */
         private val out = StringBuilder()
         private var spans = ArrayList<Span>()
@@ -86,13 +91,16 @@ object NoteMarkdown {
             var i = 0
             while (i < starts.size) i = line(i)
             flush()
-            return NoteDocument(blocks)
+            val above = src.substring(0, starts[0]).count { it == '\n' }
+            return NoteDocument(blocks, firstLines.map { it + above }, above + starts.size)
         }
 
         // --- Bloques ---
 
         /** Lee el bloque que empieza en la línea [i] y devuelve la línea que sigue. */
         private fun line(i: Int): Int {
+            current = i
+            if (out.isEmpty()) textFrom = i
             enterLine(i)
             val to = ends[i]
             val (depth, at) = quotePrefix(starts[i], to)
@@ -148,13 +156,18 @@ object NoteMarkdown {
         /** Cierra el texto que se esté armando, sin las líneas en blanco del final. */
         private fun flush() {
             val rich = take()
-            if (rich.text.isNotEmpty()) blocks += Block.Paragraphs(rich, frame())
+            if (rich.text.isNotEmpty()) {
+                blocks += Block.Paragraphs(rich, frame())
+                firstLines += textFrom
+            }
+            textFrom = current
             joined = false
         }
 
         private fun add(block: Block) {
             flush()
             blocks += block
+            firstLines += current
         }
 
         /** Lo que [write] escribe, aparte del texto de alrededor. */
