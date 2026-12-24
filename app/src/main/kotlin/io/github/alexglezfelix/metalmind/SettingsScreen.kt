@@ -27,12 +27,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import io.github.alexglezfelix.metalmind.core.NoteTemplate
 import io.github.alexglezfelix.metalmind.core.StartScreen
 
 /** Los ajustes de la app. Los de voz siguen en la grabación, donde se usan. */
@@ -40,6 +42,25 @@ import io.github.alexglezfelix.metalmind.core.StartScreen
 @Composable
 fun SettingsScreen(settings: VaultSettings, tree: Uri, onChangeFolder: () -> Unit, onBack: () -> Unit) {
     var start by remember { mutableStateOf(settings.start) }
+    var templates by remember { mutableStateOf(settings.templatesFolder) }
+    var editingTemplates by rememberSaveable { mutableStateOf(false) }
+    if (editingTemplates) {
+        TextPrompt(
+            title = stringResource(R.string.settings_templates),
+            label = stringResource(R.string.settings_templates_label),
+            action = stringResource(R.string.save),
+            initial = templates,
+            problem = { if (NoteTemplate.folder(it) == null) stringResource(R.string.settings_templates_wrong) else null },
+            onDone = {
+                NoteTemplate.folder(it)?.let { folder ->
+                    settings.templatesFolder = folder
+                    templates = folder
+                }
+                editingTemplates = false
+            },
+            onDismiss = { editingTemplates = false },
+        )
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -68,6 +89,28 @@ fun SettingsScreen(settings: VaultSettings, tree: Uri, onChangeFolder: () -> Uni
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
+            HorizontalDivider(Modifier.padding(top = 8.dp))
+            SectionTitle(stringResource(R.string.templates))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { editingTemplates = true }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Text("$templates/", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(R.string.change_folder),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            Text(
+                stringResource(R.string.settings_templates_explain),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
             HorizontalDivider(Modifier.padding(top = 8.dp))
             SectionTitle(stringResource(R.string.settings_start))
             Column(Modifier.selectableGroup()) {

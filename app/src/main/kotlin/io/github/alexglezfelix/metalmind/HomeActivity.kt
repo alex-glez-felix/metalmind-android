@@ -31,7 +31,7 @@ class HomeActivity : ComponentActivity() {
                 HomeScreen(
                     settings = settings,
                     homeRequests = homeRequests,
-                    onCapture = { startActivity(CaptureLaunch.fromHome(this)) },
+                    onCapture = { template -> startActivity(CaptureLaunch.fromHome(this, template)) },
                     onSearch = { startActivity(Intent(this, SearchActivity::class.java)) },
                     onStartWithCapture = ::toCapture,
                 )

@@ -33,17 +33,18 @@ object Capture {
      * Escribe [text] en [folder] como un archivo nuevo. Si el nombre está
      * tomado, prueba `-2`, `-3`, … sin pisar nunca una nota. Los nombres se
      * comparan sin distinguir mayúsculas: el almacenamiento compartido de
-     * Android no las distingue, y los wikilinks de Metalmind tampoco.
+     * Android no las distingue, y los wikilinks de Metalmind tampoco. Con
+     * [name] (ver [NoteTitle]), el archivo se llama así en vez de salir del texto.
      */
-    fun save(folder: NoteFolder, text: String, now: LocalDateTime): CaptureResult {
+    fun save(folder: NoteFolder, text: String, now: LocalDateTime, name: String? = null): CaptureResult {
         if (text.isBlank()) return CaptureResult.Empty
-        val stem = NoteName.stem(text, now)
+        val stem = name ?: NoteName.stem(text, now)
         val content = NoteContent.of(text)
         val taken = folder.names().mapTo(HashSet()) { it.lowercase() }
         for (attempt in 1..MAX_ATTEMPT) {
-            val name = NoteName.fileName(stem, attempt)
-            if (name.lowercase() in taken) continue
-            if (folder.create(name, content)) return CaptureResult.Saved(name)
+            val file = NoteName.fileName(stem, attempt)
+            if (file.lowercase() in taken) continue
+            if (folder.create(file, content)) return CaptureResult.Saved(file)
             // Alguien lo creó entre la lista y la escritura: al siguiente sufijo.
         }
         return CaptureResult.NameTaken(stem)
