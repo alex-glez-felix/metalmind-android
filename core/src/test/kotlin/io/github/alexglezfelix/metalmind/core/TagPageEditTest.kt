@@ -77,6 +77,30 @@ class TagPageEditTest {
     }
 
     @Test
+    fun `lo que aquí no se entiende se queda donde estaba`() {
+        val page = "---\naliases: [\"mi alias\", rs, a/b, viejo]\nparents: sin tag\n---\n"
+        val seen = TagPage.of("rust", page)
+        assertEquals(listOf("rs", "viejo"), seen.aliases)
+        assertEquals("---\naliases: [mi alias, rs, a/b, viejo, nuevo]\nparents: sin tag\n---\n", apply(page, PageChange.Aliases(seen.aliases + "nuevo")))
+        assertEquals("---\naliases: [mi alias, a/b, viejo]\nparents: sin tag\n---\n", apply(page, PageChange.Aliases(listOf("viejo"))))
+        assertEquals("---\naliases: [mi alias, a/b]\nparents: [sin tag, casa]\n---\n", apply(page, PageChange.Aliases(emptyList()), PageChange.Parents(listOf("casa"))))
+        // Lo que ni siquiera es un texto, no se toca.
+        for (odd in listOf("[rs, [x]]", "[rs, {a: 1}]", "{a: 1}", "[rs, null]")) assertNull(apply("---\naliases: $odd\n---\n", PageChange.Aliases(listOf("rs", "nuevo"))), odd)
+    }
+
+    @Test
+    fun `el comentario del renglón se queda, y uno en medio de la lista no se pierde`() {
+        assertEquals("---\ncolor: azul  # el de la portada\n---\n", apply("---\ncolor: rojo  # el de la portada\n---\n", named("azul")))
+        assertEquals("---\r\ncolor: azul # x\r\n---\r\n", apply("---\r\ncolor: \"#fa0\" # x\r\n---\r\n", named("azul")))
+        assertEquals("---\naliases: [rs, 😀b]  # ñ 😀\n---\n", apply("---\naliases: [rs]  # ñ 😀\n---\n", PageChange.Aliases(listOf("rs", "😀b"))))
+        assertEquals("---\ncolor: azul # pendiente\n---\n", apply("---\ncolor: # pendiente\n---\n", named("azul")))
+        assertEquals("---\n# el de la portada\nicon: 🦀\n---\n", apply("---\ncolor: rojo  # el de la portada\nicon: 🦀\n---\n", PageChange.Color(null)))
+        for (inner in listOf("aliases:  # míos\n  - rs\n", "aliases:\n  - rs  # corto\n", "aliases:\n- rs\n# en medio\n- x\n", "aliases: [rs, # corto\n  x]\n")) {
+            assertNull(apply("---\n$inner---\n", PageChange.Aliases(listOf("rs", "nuevo"))), inner)
+        }
+    }
+
+    @Test
     fun `un texto se lee como se escribió`() {
         for ((text, yaml) in listOf(
             "rust" to "rust", "2024" to "\"2024\"", "007" to "\"007\"", "-a" to "\"-a\"", "null" to "\"null\"", "True" to "\"True\"",

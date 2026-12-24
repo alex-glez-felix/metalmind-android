@@ -183,7 +183,10 @@ class NoteWriterTest {
         val result = assertIs<SaveResult.Unresolved>(writer(disk).save(NOTE, NoteEdit.Append("b")))
         assertEquals("perdido", result.edit.text)
         assertEquals("a\n", disk.text)
-        writer(disk).discard(result.edit)
+        // La nota no es la de antes ni la de después: no se olvida sin más.
+        assertEquals(false, writer(disk).discard(result.edit))
+        assertEquals(1, writer(disk).unresolved().size)
+        writer(disk).forget(result.edit)
         assertEquals(SaveResult.Saved, writer(disk).save(NOTE, NoteEdit.Append("b")))
     }
 
@@ -254,6 +257,55 @@ class NoteWriterTest {
     }
 
     @Test
+    fun `fallar, volver a fallar y morir en cualquier paso deja siempre algo que se reconoce`() {
+        for ((note, edit) in cases) {
+            val after = applied(note, edit)
+            val random = kotlin.random.Random(9)
+            repeat(3_000) { round ->
+                clean()
+                val disk = Disk().apply { text = note }
+                repeat(random.nextInt(1, 5)) { life ->
+                    disk.steps = 0
+                    val fail = random.nextInt(0, 40).let { it..it + listOf(0, 1, 5, 30).random(random) }
+                    val die = random.nextInt(0, 90)
+                    disk.before = { if (it == die) throw Killed() else if (it in fail) throw IOException("EIO") }
+                    try {
+                        val writer = writer(disk)
+                        if (life == 0) writer.save(NOTE, edit)
+                        writer.unresolved().forEach { if (random.nextBoolean()) writer.recover(it) else writer.discard(it) }
+                    } catch (_: Killed) {
+                    } catch (_: IOException) {
+                    }
+                }
+                disk.before = {}
+                val writer = writer(disk)
+                val results = writer.unresolved().map { writer.recover(it) }
+                assertTrue(results.all { it == Recovery.Saved || it == Recovery.NotApplied }, "ronda $round: $results <${disk.text}>")
+                assertTrue(disk.text == note || disk.text == after, "ronda $round: <${disk.text}>")
+            }
+        }
+    }
+
+    @Test
+    fun `si solo falla quitar la anotación, la nota está guardada`() {
+        var stuck = true
+        val journal = object : EditJournal by FileEditJournal(dir) {
+            override fun remove(note: String) = if (stuck) throw IOException("EIO") else FileEditJournal(dir).remove(note)
+        }
+        val disk = Disk().apply { text = "a\n" }
+        val writer = NoteWriter(disk, journal)
+        assertEquals(SaveResult.Saved, writer.save(NOTE, NoteEdit.Append("b")))
+        assertEquals("a\nb\n", disk.text)
+        // Ya se dijo: no hay nada que resolver, ni que devolver.
+        assertEquals(emptyList(), writer.unresolved())
+        assertEquals(SaveResult.Saved, writer.save(NOTE, NoteEdit.Append("c")))
+        stuck = false
+        assertEquals(emptyList(), writer.unresolved())
+        assertEquals("a\nb\nc\n", disk.text)
+        assertEquals(emptyList(), dir.listFiles().orEmpty().toList())
+    }
+
+    @Test
     fun `olvidar una edición a medias devuelve la nota, y si no se puede no la olvida`() {
         for ((note, edit) in cases) {
             var cut = 0
@@ -265,7 +317,8 @@ class NoteWriterTest {
                 val left = disk.text
                 val writer = writer(disk)
                 val pending = writer.unresolved().singleOrNull()
-                if (pending != null && left != note && left != applied(note, edit)) {
+                // También si quedó entera y no se llegó a saber.
+                if (pending != null && left != note) {
                     // El almacenamiento no responde.
                     disk.before = { throw IOException("no responde") }
                     assertFailsWith<IOException> { writer.discard(pending) }

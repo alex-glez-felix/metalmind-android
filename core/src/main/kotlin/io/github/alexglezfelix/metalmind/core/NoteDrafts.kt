@@ -5,6 +5,7 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import kotlin.random.Random
 
 /** Lo que se está editando y todavía no está en la nota. */
 class NoteDraft(
@@ -15,7 +16,7 @@ class NoteDraft(
     val cursor: Int,
     /** Se deshizo una mezcla: que la próxima vez pregunte en vez de juntar. */
     val ask: Boolean = false,
-    /** Cuál se leyó o se guardó por última vez; cero si ninguno. Así nadie escribe encima de algo que no vio. La pone [NoteEditing]. */
+    /** Cuál se leyó o se guardó por última vez, o la de quien lo escribe si ninguno. Así nadie escribe encima de algo que no vio. La pone [NoteEditing]. */
     val version: Long = 0,
 ) {
     fun with(version: Long) = NoteDraft(note, base, text, cursor, ask, version)
@@ -25,6 +26,11 @@ class NoteDraft(
      * falta es lo que cambió desde entonces.
      */
     fun after(saved: String) = NoteDraft(note, saved.toByteArray(), text, cursor, version = version)
+
+    companion object {
+        /** Una versión que nadie más tiene. */
+        fun newVersion(): Long = Random.nextLong()
+    }
 }
 
 /** Los borradores del editor, uno por nota. Solo los cambia [NoteEditing]. */

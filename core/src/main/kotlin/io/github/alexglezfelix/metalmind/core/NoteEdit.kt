@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.security.MessageDigest
+import java.text.Normalizer
 
 /** El contenido exacto de una nota cuando se leyó, para saber si es la misma al editarla. */
 @JvmInline
@@ -67,13 +68,27 @@ data class TaskMark(val line: Int, val column: Int, val checked: Boolean) {
     fun toggle(text: String): String? {
         var start = 0
         repeat(line) { start = text.indexOf('\n', start).let { if (it < 0) return null else it + 1 } }
-        val at = start + column
         val end = text.indexOf('\n', start).let { if (it < 0) text.length else it }
-        // Antes de la marca solo hay `>`, sangría y viñeta: las columnas son las mismas con cualquier acento.
+        val at = start + (columnIn(text.substring(start, end)) ?: return null)
         if (at !in 1 until end || text[at - 1] != '[') return null
         val after = at + Character.charCount(text.codePointAt(at))
         if (after >= end || text[after] != ']' || (text[at] != ' ') != checked) return null
         return text.replaceRange(at, after, if (checked) " " else "x")
+    }
+
+    /**
+     * [column] es del texto que se ve, con cada acento en su letra; en la nota
+     * puede ir suelto, y antes de la casilla caber un `%%` que cierra un comentario.
+     */
+    private fun columnIn(line: String): Int? {
+        if (Normalizer.isNormalized(line, Normalizer.Form.NFC)) return column
+        var bracket = line.indexOf('[')
+        while (bracket >= 0) {
+            val seen = TagName.nfc(line.substring(0, bracket + 1)).length
+            if (seen >= column) return (bracket + 1).takeIf { seen == column }
+            bracket = line.indexOf('[', bracket + 1)
+        }
+        return null
     }
 }
 

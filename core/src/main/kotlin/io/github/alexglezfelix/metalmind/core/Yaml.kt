@@ -44,6 +44,15 @@ internal class YamlNode private constructor(private val node: Node) {
 
     val isList: Boolean get() = node is SequenceNode
 
+    /** Lo que hay en una lista, o el valor solo si no es una. */
+    val items: List<YamlNode> get() = (node as? SequenceNode)?.value?.map(::YamlNode) ?: listOf(this)
+
+    /** El texto de un valor simple; `null` si no lo es o está vacío. */
+    val plain: String? get() = (node as? ScalarNode)?.takeIf { !isNull }?.value
+
+    /** Dónde termina en el texto, en caracteres Unicode completos. */
+    val end: Int? get() = node.endMark.map { it.index }.orElse(null)
+
     /** Un mapa con una clave por renglón, y no `{a: 1}`. */
     val isBlockMap: Boolean get() = node is MappingNode && node.flowStyle == FlowStyle.BLOCK
 
