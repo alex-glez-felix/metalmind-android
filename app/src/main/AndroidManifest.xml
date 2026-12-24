@@ -19,14 +19,12 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Metalmind">
 
-        <!-- configChanges: Compose se acomoda solo, y sin recrear la actividad
-             un guardado en curso no se corta (girar el teléfono a mitad de
-             guardar dejaba el texto en el campo y guardarlo otra vez lo duplicaba). -->
+        <!-- Lo que abre el icono. Sin teclado: es para mirar. -->
         <activity
-            android:name=".CaptureActivity"
+            android:name=".HomeActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
-            android:windowSoftInputMode="stateAlwaysVisible|adjustResize">
+            android:windowSoftInputMode="stateHidden|adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -34,6 +32,17 @@
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- La captura: el widget, el tile, el atajo de voz y Compartir la abren directo.
+             configChanges: Compose se acomoda solo, y sin recrear la actividad
+             un guardado en curso no se corta (girar el teléfono a mitad de
+             guardar dejaba el texto en el campo y guardarlo otra vez lo duplicaba). -->
+        <activity
+            android:name=".CaptureActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize">
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -41,7 +50,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Solo se abre desde la captura. -->
+        <!-- Solo se abre desde Inicio y la captura. -->
         <activity
             android:name=".SearchActivity"
             android:exported="false"

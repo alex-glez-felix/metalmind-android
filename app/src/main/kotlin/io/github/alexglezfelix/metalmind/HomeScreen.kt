@@ -1,0 +1,370 @@
+package io.github.alexglezfelix.metalmind
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.alexglezfelix.metalmind.core.HomeNotes
+import io.github.alexglezfelix.metalmind.core.HomeStack
+import io.github.alexglezfelix.metalmind.core.NoteSource
+import io.github.alexglezfelix.metalmind.core.PinnedNotes
+import io.github.alexglezfelix.metalmind.core.Place
+import io.github.alexglezfelix.metalmind.core.StartScreen
+import io.github.alexglezfelix.metalmind.core.VaultIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val stackSaver = listSaver<HomeStack, String>(save = { it.encode() }, restore = { HomeStack.decode(it) })
+
+/** Los fragmentos que se calculan antes de mostrar una lista: los que caben en la pantalla. */
+private const val VISIBLE_ROWS = 20
+
+/**
+ * Inicio (recientes y fijadas), las listas del panel lateral, la nota que se
+ * abre desde ellas y los ajustes. A la captura y a la búsqueda se va por
+ * [onCapture] y [onSearch], que las abren encima.
+ */
+@Composable
+fun HomeScreen(
+    settings: VaultSettings,
+    homeRequests: Int,
+    onCapture: () -> Unit,
+    onSearch: () -> Unit,
+    onStartWithCapture: () -> Unit,
+) {
+    var folder by remember { mutableStateOf(settings.folder) }
+    // La captura también puede elegirla, o descubrir que ya no hay acceso.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { folder = settings.folder }
+    val pickFolder = rememberFolderPicker(settings) { folder = it }
+
+    val tree = folder
+    if (tree == null) {
+        ChooseFolder(lost = settings.folderLost, onChoose = { pickFolder(null) })
+        return
+    }
+
+    var stack by rememberSaveable(tree, stateSaver = stackSaver) { mutableStateOf(HomeStack()) }
+    LaunchedEffect(homeRequests) { if (homeRequests > 0) stack = HomeStack() }
+    val away = rememberAway { stale ->
+        if (stale && stack.current == Place.Home && settings.start == StartScreen.Capture) onStartWithCapture()
+    }
+
+    VaultBrowser(
+        tree = tree,
+        stack = stack,
+        onNavigate = { stack = it },
+        onCapture = { away.goInside(); onCapture() },
+        onSearch = { away.goInside(); onSearch() },
+        settingsScreen = { back -> SettingsScreen(settings, tree, onChangeFolder = { pickFolder(tree) }, onBack = back) },
+    )
+}
+
+@Composable
+private fun VaultBrowser(
+    tree: Uri,
+    stack: HomeStack,
+    onNavigate: (HomeStack) -> Unit,
+    onCapture: () -> Unit,
+    onSearch: () -> Unit,
+    settingsScreen: @Composable (onBack: () -> Unit) -> Unit,
+) {
+    val vault = rememberVaultState(tree)
+    val pins = rememberPins(tree)
+    val pinned by pins.paths.collectAsState()
+    val lists = rememberNoteLists(tree, vault.index, pinned, stack.list)
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    LeaveNotices(snackbar)
+
+    // Cada lista y cada nota recuerda por dónde iba mientras se pueda volver a ella.
+    val scrolls = rememberSaveableStateHolder()
+    fun scrollKey(at: HomeStack) = at.encode().joinToString("\n")
+    fun back() {
+        val before = stack.back() ?: return
+        scrolls.removeState(scrollKey(stack))
+        onNavigate(before)
+    }
+    BackHandler(enabled = stack.places.isNotEmpty(), onBack = ::back)
+
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    if (stack.current == Place.Settings) {
+        // El panel desaparece con la lista: que al volver no siga abierto.
+        LaunchedEffect(Unit) { drawer.snapTo(DrawerValue.Closed) }
+        settingsScreen(::back)
+        return
+    }
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    fun fromDrawer(to: HomeStack) {
+        scrolls.removeState(scrollKey(to))
+        onNavigate(to)
+        scope.launch { drawer.close() }
+    }
+
+    val missingFormat = stringResource(R.string.link_missing)
+
+    @Composable
+    fun ListPane(modifier: Modifier) {
+        val place = stack.list
+        val listStack = HomeStack(stack.places.dropLastWhile { it !is Place.Notes })
+        scrolls.SaveableStateProvider(scrollKey(listStack)) {
+            NoteListPane(
+                title = placeTitle(place),
+                place = place,
+                notes = lists[place],
+                vault = vault,
+                pinned = pinned,
+                opened = (stack.current as? Place.Note)?.id,
+                onOpen = { onNavigate(stack.show(it)) },
+                onTogglePin = pins::toggle,
+                onMenu = { scope.launch { drawer.open() } },
+                // Solo si se llegó desde una nota: a las demás listas se va por el panel.
+                onBack = if (listStack.places.size > 1) ::back else null,
+                onSearch = onSearch,
+                onCapture = onCapture,
+                snackbar = snackbar,
+                modifier = modifier,
+            )
+        }
+    }
+
+    @Composable
+    fun NotePane(id: String, modifier: Modifier) {
+        scrolls.SaveableStateProvider(scrollKey(stack)) {
+            BrowsedNote(
+                index = vault.index,
+                id = id,
+                pins = pins,
+                snackbar = snackbar,
+                onBack = ::back,
+                onTag = { onNavigate(stack.open(Place.Notes(NoteSource.Tagged(it)))) },
+                onLink = { target ->
+                    val note = vault.index?.resolve(target)
+                    if (note != null) {
+                        onNavigate(stack.open(Place.Note(note.id)))
+                    } else {
+                        scope.launch { snackbar.showSnackbar(missingFormat.format(target)) }
+                    }
+                },
+                modifier = modifier,
+            )
+        }
+    }
+
+    val open = stack.current as? Place.Note
+    val layout = rememberPaneLayout()
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        // En una nota, arrastrar es seleccionar texto o recorrer sus tags.
+        gesturesEnabled = drawer.isOpen || open == null,
+        drawerContent = {
+            HomeDrawer(
+                folderName = SafNoteFolder.label(tree),
+                index = vault.index,
+                current = stack.list,
+                onHome = { fromDrawer(HomeStack()) },
+                onSource = { fromDrawer(HomeStack().goTo(it)) },
+                onSettings = { fromDrawer(stack.open(Place.Settings)) },
+            )
+        },
+    ) {
+        if (layout.twoPanes) {
+            Row(Modifier.fillMaxSize()) {
+                ListPane(Modifier.width(layout.listWidth))
+                VerticalDivider()
+                Box(Modifier.weight(1f)) {
+                    if (open != null) NotePane(open.id, Modifier) else NoNoteOpen()
+                }
+            }
+        } else if (open != null) {
+            NotePane(open.id, Modifier)
+        } else {
+            ListPane(Modifier)
+        }
+    }
+}
+
+/**
+ * Las notas de cada lista visitada. Se ordenan fuera del hilo principal, y las
+ * de antes se siguen viendo mientras tanto: así volver a una lista la muestra
+ * donde estaba.
+ */
+@Composable
+private fun rememberNoteLists(tree: Uri, index: VaultIndex?, pinned: List<String>, place: Place): Map<Place, HomeNotes> {
+    val lists = remember(tree) { mutableStateMapOf<Place, HomeNotes>() }
+    LaunchedEffect(lists, index, pinned, place) {
+        if (index == null) return@LaunchedEffect
+        val notes = withContext(Dispatchers.Default) {
+            val source = (place as? Place.Notes)?.source
+            val notes = if (source == null) index.home(pinned) else HomeNotes(emptyList(), index.notes(source))
+            (notes.pinned + notes.recent.take(VISIBLE_ROWS)).forEach { it.excerpt }
+            notes
+        }
+        lists[place] = notes
+        // Los demás, antes de que se llegue a ellos.
+        withContext(Dispatchers.Default) {
+            for (row in notes.recent) {
+                ensureActive()
+                row.excerpt
+            }
+        }
+    }
+    return lists
+}
+
+@Composable
+private fun placeTitle(place: Place): String = when (val source = (place as? Place.Notes)?.source) {
+    null -> stringResource(R.string.home)
+    NoteSource.Inbox -> stringResource(R.string.inbox)
+    is NoteSource.Tagged -> "#${source.name}"
+    is NoteSource.InFolder -> source.path.substringAfterLast('/').ifEmpty { stringResource(R.string.all_notes) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NoteListPane(
+    title: String,
+    place: Place,
+    notes: HomeNotes?,
+    vault: VaultState,
+    pinned: List<String>,
+    opened: String?,
+    onOpen: (String) -> Unit,
+    onTogglePin: (String) -> Unit,
+    onMenu: () -> Unit,
+    onBack: (() -> Unit)?,
+    onSearch: () -> Unit,
+    onCapture: () -> Unit,
+    snackbar: SnackbarHostState,
+    modifier: Modifier,
+) {
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                        }
+                    } else {
+                        IconButton(onClick = onMenu) {
+                            Icon(Icons.Filled.Menu, contentDescription = stringResource(R.string.open_menu))
+                        }
+                    }
+                },
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                actions = {
+                    IconButton(onClick = onSearch) {
+                        Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = onCapture) {
+                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_note))
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        NoteList(
+            place = place,
+            notes = notes,
+            vault = vault,
+            pinned = pinned,
+            opened = opened,
+            onOpen = onOpen,
+            onTogglePin = onTogglePin,
+            modifier = Modifier.padding(padding).fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+private fun BrowsedNote(
+    index: VaultIndex?,
+    id: String,
+    pins: PinnedNotes,
+    snackbar: SnackbarHostState,
+    onBack: () -> Unit,
+    onTag: (String) -> Unit,
+    onLink: (String) -> Unit,
+    modifier: Modifier,
+) {
+    if (index == null) {
+        // La caché todavía se está leyendo (el sistema mató la app con la nota abierta).
+        Surface(modifier.fillMaxSize()) {}
+        return
+    }
+    val note = index.note(id)
+    NoteScreen(
+        note = note,
+        onBack = onBack,
+        onTag = onTag,
+        onLink = onLink,
+        snackbar = snackbar,
+        actions = { if (note != null) PinButton(pins, note.path) },
+        modifier = modifier,
+    )
+}
+
+/** Dónde quedó el audio si se salió de la captura grabando: se avisa en lo primero que se vea. */
+@Composable
+private fun LeaveNotices(snackbar: SnackbarHostState) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        val notices = VoiceLeaveNotices.get(context.applicationContext)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            notices.items.collect { items ->
+                if (items.isEmpty()) return@collect
+                for (notice in notices.take()) launch { snackbar.showSnackbar(notice, duration = SnackbarDuration.Long) }
+            }
+        }
+    }
+}

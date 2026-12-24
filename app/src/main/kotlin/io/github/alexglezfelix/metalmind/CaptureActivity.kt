@@ -5,50 +5,44 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -66,11 +60,15 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.alexglezfelix.metalmind.core.Capture
 import io.github.alexglezfelix.metalmind.core.CaptureResult
 import io.github.alexglezfelix.metalmind.core.LinkCompletion
 import io.github.alexglezfelix.metalmind.core.SharedText
+import io.github.alexglezfelix.metalmind.core.StartScreen
 import io.github.alexglezfelix.metalmind.core.TagCompletion
 import io.github.alexglezfelix.metalmind.core.Transcript
 import io.github.alexglezfelix.metalmind.core.VaultIndex
@@ -80,24 +78,45 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Escribir una nota. Se abre desde Inicio, o directo con el widget, el tile, Compartir y el atajo de voz. */
 class CaptureActivity : ComponentActivity() {
+    private lateinit var entry: CaptureEntry
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val settings = VaultSettings(applicationContext)
         val shared = sharedText(intent)
         val voice = intent.action == ACTION_VOICE
+        entry = CaptureEntry(shared, direct = !intent.getBooleanExtra(CaptureLaunch.EXTRA_FROM_HOME, false))
         setContent {
             MetalmindTheme {
                 CaptureScreen(
                     settings = settings,
-                    initialText = shared.orEmpty(),
+                    draft = remember { CaptureDraft(applicationContext) },
+                    entry = entry,
                     startVoice = voice,
-                    // Al compartir, guardar devuelve a la app de donde se vino.
-                    onSaved = if (shared != null) ({ finish() }) else null,
+                    onHome = {
+                        startActivity(HomeActivity.intent(this))
+                        finish()
+                    },
+                    onLeave = ::leave,
+                    onClose = ::finish,
                 )
             }
         }
+    }
+
+    /** El widget o el tile, con esta captura ya abierta. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        entry.askedAgain()
+    }
+
+    /** A donde se estaba antes de abrir la captura directo, aunque debajo haya quedado Inicio de otra vez. */
+    private fun leave() {
+        if (!isTaskRoot) moveTaskToBack(true)
+        finish()
     }
 
     /** El texto de "Compartir con Metalmind", o `null` si no se abrió así. */
@@ -110,9 +129,34 @@ class CaptureActivity : ComponentActivity() {
     }
 
     companion object {
+        /** El widget, el tile y "Al abrir la app: Captura". */
+        const val ACTION_CAPTURE = "io.github.alexglezfelix.metalmind.CAPTURA"
+
         /** El atajo "Nota de voz" del lanzador: abre la captura grabando. */
         const val ACTION_VOICE = "io.github.alexglezfelix.metalmind.VOZ"
     }
+}
+
+/**
+ * Cómo se llegó a la captura: con el texto de "Compartir con Metalmind"
+ * ([shared]) o sin él, y directo ([direct]) o desde Inicio.
+ */
+@Stable
+private class CaptureEntry(val shared: String?, direct: Boolean) {
+    val isShare: Boolean get() = shared != null
+
+    var direct by mutableStateOf(direct)
+        private set
+
+    private var asked = false
+
+    fun askedAgain() {
+        direct = true
+        asked = true
+    }
+
+    /** Si se acaba de pedir la captura estando ya abierta. */
+    fun takeAsked(): Boolean = asked.also { asked = false }
 }
 
 /** Lo que pasó al guardar, ya listo para mostrar. */
@@ -124,30 +168,46 @@ private sealed interface Outcome {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CaptureScreen(settings: VaultSettings, initialText: String, startVoice: Boolean, onSaved: (() -> Unit)?) {
+private fun CaptureScreen(
+    settings: VaultSettings,
+    draft: CaptureDraft,
+    entry: CaptureEntry,
+    startVoice: Boolean,
+    onHome: () -> Unit,
+    onLeave: () -> Unit,
+    onClose: () -> Unit,
+) {
     val context = LocalContext.current
     var folder by remember { mutableStateOf(settings.folder) }
-    // Con el cursor al final, para seguir escribiendo después de lo compartido.
+    // Los ajustes pueden haberla cambiado con la captura debajo.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { settings.folder?.let { folder = it } }
+    // Con el cursor al final, para seguir escribiendo después de lo compartido o del borrador.
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue(initialText, TextRange(initialText.length)))
+        val initial = entry.shared ?: draft.load()
+        mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
     }
     val text = field.text
+    // Lo compartido no es el borrador: se guarda o se descarta en el momento.
+    fun keepDraft() {
+        if (!entry.isShare) draft.save(field.text)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { keepDraft() }
+    // Atrás vuelve a donde se estaba: a Inicio, o fuera de la app si se abrió directo.
+    BackHandler(enabled = entry.direct && !entry.isShare, onBack = onLeave)
+
     var saving by remember { mutableStateOf(false) }
     var folderLost by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree != null) {
-            settings.choose(tree)
-            folder = tree
-            folderLost = false
-        }
+    val pickFolder = rememberFolderPicker(settings) {
+        folder = it
+        folderLost = false
     }
 
     val current = folder
     if (current == null) {
-        ChooseFolder(lost = folderLost, onChoose = { picker.launch(null) })
+        ChooseFolder(lost = folderLost, onChoose = { pickFolder(null) })
         return
     }
 
@@ -156,6 +216,7 @@ private fun CaptureScreen(settings: VaultSettings, initialText: String, startVoi
     // se puede leer la carpeta, quedan los de la caché y el guardado dirá lo
     // que haga falta.
     val search = rememberSearchState(current)
+    val pins = rememberPins(current)
     val tags = search.index ?: VaultIndex.EMPTY
     val captureFocus = remember { FocusRequester() }
     val query = if (field.selection.collapsed) TagCompletion.at(text, field.selection.end) else null
@@ -171,11 +232,22 @@ private fun CaptureScreen(settings: VaultSettings, initialText: String, startVoi
         onText = { transcript ->
             val done = Transcript.insert(field.text, field.selection.start, field.selection.end, transcript)
             field = TextFieldValue(done.text, TextRange(done.cursor))
+            // Puede llegar con la app ya en segundo plano.
+            keepDraft()
         },
         onMessage = { message -> scope.launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Long) } },
     )
     VoiceDialogs(voice)
     if (startVoice) LaunchedEffect(Unit) { voice.mic() }
+
+    val away = rememberAway { stale ->
+        val idle = text.isBlank() && search.openNote == null && !voice.session.busy && voice.flow.step == VoiceStep.None
+        when {
+            // Con dos paneles, una nota abierta taparía la captura que se pidió.
+            entry.takeAsked() -> search.closeNotes()
+            stale && idle && !entry.isShare && settings.start == StartScreen.Home -> onHome()
+        }
+    }
 
     val savedFormat = stringResource(R.string.saved)
     val writeErrorFormat = stringResource(R.string.error_write)
@@ -190,7 +262,10 @@ private fun CaptureScreen(settings: VaultSettings, initialText: String, startVoi
                 try {
                     // Los audios ya están en `recordings/` desde que se dejó de grabar.
                     when (val r = Capture.save(SafNoteFolder(context.contentResolver, current), toSave, LocalDateTime.now())) {
-                        is CaptureResult.Saved -> Outcome.Saved(r.name)
+                        is CaptureResult.Saved -> {
+                            if (!entry.isShare) draft.saved(toSave)
+                            Outcome.Saved(r.name)
+                        }
                         is CaptureResult.NameTaken -> Outcome.Failed(nameTakenFormat.format(r.stem))
                         CaptureResult.Empty -> null
                     }
@@ -212,13 +287,15 @@ private fun CaptureScreen(settings: VaultSettings, initialText: String, startVoi
                     // La nota nueva, en la búsqueda (con dos paneles se ve enseguida).
                     search.refresh()
                     val message = savedFormat.format(outcome.name)
-                    if (onSaved != null) {
+                    if (entry.isShare) {
+                        // Guardar devuelve a la app de donde se compartió.
                         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                        onSaved()
+                        onClose()
                         return@launch
                     }
                     // Solo se borra si no se escribió nada más mientras se guardaba.
                     if (field.text == toSave) field = TextFieldValue()
+                    keepDraft()
                     snackbar.showSnackbar(message, duration = SnackbarDuration.Short)
                 }
                 is Outcome.Failed -> snackbar.showSnackbar(outcome.message, duration = SnackbarDuration.Long)
@@ -238,7 +315,19 @@ private fun CaptureScreen(settings: VaultSettings, initialText: String, startVoi
             modifier = modifier,
             topBar = {
                 TopAppBar(
-                    title = { Text(SafNoteFolder.label(current), maxLines = 1) },
+                    navigationIcon = {
+                        when {
+                            // Al compartir, Atrás vuelve a la otra app: aquí no hay a dónde ir.
+                            entry.isShare -> {}
+                            entry.direct -> IconButton(onClick = onHome) {
+                                Icon(Icons.Filled.Home, contentDescription = stringResource(R.string.go_home))
+                            }
+                            else -> IconButton(onClick = onClose) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                            }
+                        }
+                    },
+                    title = { Text(SafNoteFolder.label(current), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     actions = {
                         // Con dos paneles la búsqueda ya está a la izquierda.
                         VoiceButton(voice)
@@ -246,9 +335,6 @@ private fun CaptureScreen(settings: VaultSettings, initialText: String, startVoi
                             IconButton(onClick = onSearch) {
                                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
                             }
-                        }
-                        TextButton(onClick = { picker.launch(current) }) {
-                            Text(stringResource(R.string.change_folder))
                         }
                     },
                 )
@@ -304,7 +390,10 @@ private fun CaptureScreen(settings: VaultSettings, initialText: String, startVoi
         // y Atrás cerraría la app: se cierra.
         if (search.opened.isNotEmpty()) LaunchedEffect(Unit) { search.closeNotes() }
         CapturePane(
-            onSearch = { context.startActivity(Intent(context, SearchActivity::class.java)) },
+            onSearch = {
+                away.goInside()
+                context.startActivity(Intent(context, SearchActivity::class.java))
+            },
             showSearch = true,
             modifier = Modifier.imePadding(),
         )
@@ -354,7 +443,7 @@ private fun CaptureScreen(settings: VaultSettings, initialText: String, startVoi
         Box(Modifier.weight(1f).focusRequester(noteFocus).focusable()) {
             val open = search.openNote
             if (open != null) {
-                OpenNote(search)
+                OpenNote(search, pins)
                 LaunchedEffect(open) { if (!search.fieldFocused) noteFocus.requestFocus() }
             } else {
                 CapturePane(
@@ -425,21 +514,3 @@ private fun CaptureField(
             },
     )
 }
-
-@Composable
-private fun ChooseFolder(lost: Boolean, onChoose: () -> Unit) {
-    Scaffold { padding ->
-        Column(
-            modifier = Modifier.padding(padding).padding(24.dp).fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (lost) {
-                Text(stringResource(R.string.folder_lost), color = MaterialTheme.colorScheme.error)
-            }
-            Text(stringResource(R.string.choose_folder_explain), modifier = Modifier.fillMaxWidth())
-            Button(onClick = onChoose) { Text(stringResource(R.string.choose_folder)) }
-        }
-    }
-}
-

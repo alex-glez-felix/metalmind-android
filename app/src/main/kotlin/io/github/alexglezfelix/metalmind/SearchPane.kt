@@ -1,6 +1,5 @@
 package io.github.alexglezfelix.metalmind
 
-import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -35,7 +34,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,7 +50,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -65,12 +62,10 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import io.github.alexglezfelix.metalmind.core.PinnedNotes
 import io.github.alexglezfelix.metalmind.core.SearchHit
 import io.github.alexglezfelix.metalmind.core.TagCompletion
 import io.github.alexglezfelix.metalmind.core.VaultIndex
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,14 +80,12 @@ class SearchState(
     fieldState: MutableState<TextFieldValue>,
     selectedState: MutableState<String?>,
     openedState: MutableState<List<String>>,
+    private val vault: VaultState = VaultState(),
 ) {
     /** `null` mientras se lee la caché; después, al día con el vault. */
-    var index by mutableStateOf<VaultIndex?>(null)
-        private set
-    var reading by mutableStateOf(true)
-        private set
-    var readFailed by mutableStateOf(false)
-        private set
+    val index: VaultIndex? get() = vault.index
+    val reading: Boolean get() = vault.reading
+    val readFailed: Boolean get() = vault.readFailed
 
     var field by fieldState
         private set
@@ -115,30 +108,8 @@ class SearchState(
         internal set
     val snackbar = SnackbarHostState()
 
-    /** Cuántas veces se pidió releer el vault (al volver a la app, al guardar). */
-    internal var refreshes by mutableIntStateOf(0)
-        private set
-
     /** Releer el vault: solo las notas que cambiaron. */
-    fun refresh() {
-        refreshes++
-    }
-
-    internal suspend fun load(context: Context, tree: Uri) {
-        if (index == null) index = Vaults.cached(context, tree)
-        try {
-            index = Vaults.refresh(context, tree)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Sin acceso a la carpeta o con el proveedor fallando, se busca en lo de la caché.
-            readFailed = true
-            reading = false
-            return
-        }
-        readFailed = false
-        reading = false
-    }
+    fun refresh() = vault.refresh()
 
     internal fun updateHits(hits: List<SearchHit>) {
         this.hits = hits
@@ -196,18 +167,13 @@ class SearchState(
 
 @Composable
 fun rememberSearchState(tree: Uri): SearchState {
-    val context = LocalContext.current
     // Con la carpeta: al cambiarla, lo buscado y las notas abiertas eran del
     // vault anterior (la nota abierta saldría como que ya no está).
     val field = rememberSaveable(tree, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     val selected = rememberSaveable(tree) { mutableStateOf<String?>(null) }
     val opened = rememberSaveable(tree) { mutableStateOf(listOf<String>()) }
-    val state = remember(tree) { SearchState(field, selected, opened) }
-    // Al volver a la app (y al guardar, con refresh()) se relee lo que cambió:
-    // con dos paneles la búsqueda vive tanto como la captura.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { state.refresh() }
-    LaunchedEffect(state, state.refreshes) { state.load(context, tree) }
-    return state
+    val vault = rememberVaultState(tree)
+    return remember(tree) { SearchState(field, selected, opened, vault) }
 }
 
 /**
@@ -315,20 +281,22 @@ fun SearchPane(
 
 /** La nota abierta, con sus `#tag` y `[[links]]` llevando a la búsqueda. */
 @Composable
-fun OpenNote(state: SearchState, modifier: Modifier = Modifier) {
+fun OpenNote(state: SearchState, pins: PinnedNotes, modifier: Modifier = Modifier) {
     val id = state.openNote ?: return
+    val note = state.index?.note(id)
     val scope = rememberCoroutineScope()
     val missingFormat = stringResource(R.string.link_missing)
     // Otra nota, desde arriba: sin la clave, el scroll de la anterior se queda.
     key(id) {
         NoteScreen(
-            note = state.index?.note(id),
+            note = note,
             onBack = { state.back() },
             onTag = state::searchTag,
             onLink = { target ->
                 if (!state.follow(target)) scope.launch { state.snackbar.showSnackbar(missingFormat.format(target)) }
             },
             snackbar = state.snackbar,
+            actions = { if (note != null) PinButton(pins, note.path) },
             modifier = modifier,
         )
     }
