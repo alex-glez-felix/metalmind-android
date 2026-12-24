@@ -95,7 +95,7 @@ class NoteTextStyle(
     fun annotate(rich: RichText, style: TextStyle, room: Int = width, separator: Char = LINE_SEPARATOR): NoteText {
         val indent = with(density) { style.fontSize.toPx() } * listIndentEm((rich.indents.maxOfOrNull { it.level } ?: -1) + 1)
         val placed = rich.spans.filterIsInstance<MathSpan>().mapNotNull { span -> place(span, style, room - indent.toInt())?.let { span to it } }.toMap()
-        val inline = tasks + placed.map { (span, formula) -> formulaId(span) to formula.inline(density) }
+        val inline = tasks + placed.map { (span, formula) -> formulaId(span) to formula.inline() }
         return NoteText(annotate(rich, style, placed, separator), inline)
     }
 
@@ -148,9 +148,9 @@ class NoteTextStyle(
             val paragraph = indents[start]?.let { paragraph(it, style) } ?: ParagraphStyle()
             // Un renglón mide lo que diga el estilo aunque algo no quepa: una
             // fórmula alta separa los de su párrafo.
-            val tallest = placed.filterKeys { it.start in start until end }.maxOfOrNull { it.value.height } ?: 0f
-            val tall = with(density) { if (tallest > style.lineHeight.toPx()) tallest.toSp() else TextUnit.Unspecified }
-            addStyle(paragraph.copy(lineHeight = tall), start, end)
+            val tallest = placed.filterKeys { it.start in start until end }.maxOfOrNull { it.value.heightEm } ?: 0f
+            val line = style.lineHeight.value / style.fontSize.value
+            addStyle(paragraph.copy(lineHeight = if (tallest > line) tallest.em else TextUnit.Unspecified), start, end)
             if (newline < 0) break
             start = end
         }

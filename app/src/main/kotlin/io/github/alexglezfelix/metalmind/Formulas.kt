@@ -21,7 +21,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.em
 import io.github.alexglezfelix.metalmind.core.NoteDocument
 import io.ratex.DisplayList
 import io.ratex.RaTeXEngine
@@ -102,9 +102,21 @@ internal object FormulaEngine {
 }
 
 /** Una fórmula a la medida del texto de al lado, para dibujarla dentro de él. */
-class PlacedFormula private constructor(private val renderer: RaTeXRenderer, private val width: Float, val height: Float, private val baseline: Float) {
-    fun inline(density: Density) = InlineTextContent(
-        with(density) { Placeholder(width.toSp(), height.toSp(), PlaceholderVerticalAlign.TextCenter) },
+class PlacedFormula private constructor(
+    private val renderer: RaTeXRenderer,
+    private val fontPx: Float,
+    private val width: Float,
+    private val height: Float,
+    private val baseline: Float,
+) {
+    /**
+     * Su alto en em. Las medidas van en em y no en sp: con letra grande, Android 14
+     * agranda menos los sp grandes, y el hueco de una fórmula salía de otro tamaño.
+     */
+    val heightEm: Float get() = height / fontPx
+
+    fun inline() = InlineTextContent(
+        Placeholder((width / fontPx).em, heightEm.em, PlaceholderVerticalAlign.TextCenter),
     ) {
         Canvas(Modifier.fillMaxSize()) {
             // El hueco puede salir redondeado: se ajusta a lo que mida.
@@ -140,7 +152,7 @@ class PlacedFormula private constructor(private val renderer: RaTeXRenderer, pri
             val metrics = Paint().apply { typeface = Typeface.DEFAULT; textSize = fontPx }.fontMetrics
             val center = (-metrics.ascent - metrics.descent) / 2
             val half = ceil(max(renderer.heightPx - center, renderer.depthPx + center))
-            return PlacedFormula(renderer, ceil(renderer.widthPx), 2 * half, baseline = half + center)
+            return PlacedFormula(renderer, fontPx, ceil(renderer.widthPx), 2 * half, baseline = half + center)
         }
     }
 }

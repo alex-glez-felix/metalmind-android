@@ -122,7 +122,7 @@ private fun CalloutTitle(block: Block.CalloutTitle, body: TextStyle, text: NoteT
     Row {
         if (look.icon != null) {
             // Tan alto como el renglón, para quedar a la altura del título.
-            val line = with(LocalDensity.current) { body.lineHeight.toDp() }
+            val line = with(LocalDensity.current) { (body.fontSize.toPx() * body.lineHeight.value / body.fontSize.value).toDp() }
             Icon(look.icon, contentDescription = null, tint = color, modifier = Modifier.height(line).padding(end = 8.dp).width(line * 0.8f))
         }
         RichBlock(block.rich, body.copy(color = color, fontWeight = FontWeight.Bold), text, room)

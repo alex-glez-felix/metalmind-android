@@ -313,10 +313,12 @@ class NoteMarkdownTest {
 
     @Test
     fun `los precios no son fórmulas`() {
-        for (md in listOf("\$20 y \$30", "de \$20 a \$30, o \$ 5", "\$5, \$10 y \$15.", "| \$20 | \$30 |", "US\$ 4 y US\$ 5", "a \\\$x\\\$ b")) {
+        for (md in listOf("\$20 y \$30", "de \$20 a \$30, o \$ 5", "\$5, \$10 y \$15.", "| \$20 | \$30 |", "US\$ 4 y US\$ 5", "entre \$20 y \$30, o US\$ 5", "\$8 (MX\$ 150)", "a \\\$x\\\$ b")) {
             assertEquals(emptyList(), formulas(md), md)
             assertEquals(md.replace("\\\$", "\$"), text(md), md)
         }
+        // Un segmento que se llama como una moneda sigue siendo una fórmula.
+        assertEquals(listOf("AU"), formulas("el lado \$AU\$ 5 veces"))
         assertEquals(listOf("x + 1"), formulas("vale \$x + 1\$ y cuesta \$20"))
     }
 

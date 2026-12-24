@@ -695,11 +695,22 @@ object NoteMarkdown {
                     continue
                 }
                 val closes = src[i] == '$' && i > from && !src[i - 1].isWhitespace() &&
-                    !(i + 1 < src.length && src[i + 1] in '0'..'9')
+                    !(i + 1 < src.length && src[i + 1] in '0'..'9') && !isCurrency(i, from, to)
                 if (closes) found += i
                 i++
             }
             return found
+        }
+
+        /**
+         * El `$` de `US$ 5`: el de una moneda con su cantidad detrás. En Metalmind
+         * cierra una fórmula (`$30, o US$ 5`), pero ahí nunca la hay.
+         */
+        private fun isCurrency(at: Int, from: Int, to: Int): Boolean {
+            if (at + 2 >= to || src[at + 1] != ' ' || src[at + 2] !in '0'..'9') return false
+            val code = at - 2
+            return code >= from && src.substring(code, at) in CURRENCIES &&
+                (code == from || src[code - 1].isWhitespace() || src[code - 1] == '(')
         }
 
         private fun matchPairs(from: Int, to: Int) {
@@ -948,6 +959,9 @@ object NoteMarkdown {
             if (end > start) spans += Styled(start, end, style)
         }
     }
+
+    /** Países cuya moneda se escribe con `$` detrás: `US$ 5`, `MX$ 100`. */
+    private val CURRENCIES = setOf("US", "MX", "CA", "AU", "NZ", "HK", "AR", "CL", "CO")
 
     private const val TAB = 4
     private const val MAX_NESTING = 32
