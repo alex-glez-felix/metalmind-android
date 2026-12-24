@@ -2,7 +2,7 @@
 
 **Cambio de rumbo, 24-dic-2026.** Este documento empezó con la [issue #19](https://github.com/alex-glez-felix/metalmind-android/issues/19): el teléfono captura y encuentra, y editar es "corregir algo o agregar una línea". Ya no: es donde Alex tiene más tiempo para usar Metalmind, y decidió tener ahí un **editor de la nota completa**.
 
-**Qué se hace:** agregar al final, el editor completo y marcar casillas, en ese orden y detrás de un ajuste apagado. Se escribe siempre con la receta de §2. El diseño del editor está en §8, **propuesto y sin implementar**.
+**Qué se hace:** agregar al final, el editor completo y marcar casillas, en ese orden y detrás de un ajuste apagado. Se escribe siempre con la receta de §2. El diseño del editor está en §8, aprobado y sin implementar.
 
 **El precio:** hoy no hay conflictos porque la app solo crea archivos. Syncthing los detecta **por archivo**, no por renglón: si la misma nota cambia en el teléfono y en la computadora antes de sincronizar, habrá una copia `.sync-conflict-`, aunque en el teléfono solo se haya agregado una línea. Ningún cuidado al escribir lo evita; solo se puede hacer raro y visible.
 
@@ -108,6 +108,8 @@ Cada PR se puede fusionar sola. La app no modifica ninguna nota hasta la 4. Las 
 | **10. Marcar casillas** | `☐`/`☑` tocables al leer | Cambia un solo byte. Listas anidadas, citas, casillas iguales y dentro de código. Si la nota cambió, no marca y recarga |
 
 La 7 y la 8 salen juntas en un APK: sin la 8, un choque dejaría lo escrito en borrador sin manera de resolverlo.
+
+El orden con lo demás: ver color e ícono de los tags → PR 4 → nota del día → editor (5 a 9) → personalizar tags → casillas (10).
 
 **La PR 4 no cambia.** Conviene hacerla antes que el editor por tres razones: estrena el ajuste y la recuperación con la edición de menor riesgo; la nota del día la necesita; y sigue sirviendo después (§8, *Atajos*). La antigua PR 6, corregir un renglón, desaparece.
 
@@ -222,11 +224,18 @@ La nota más larga tarda en **abrirse**: 2.6 s con un millón de caracteres, con
 - **Agregar al final** no necesita base y nunca choca. Es lo más rápido para la nota del día, y es la PR 4.
 - **Marcar casillas** es un toque mientras se lee; con el editor serían cuatro pasos. Va después, porque necesita lo mismo que *entrar por donde se leía*: saber de qué renglón sale cada cosa.
 
-### Preguntas para Alex
+### Decisiones
 
-1. **¿Se guarda solo al salir?** Recomiendo que sí, con ✓ para guardar sin salir.
-2. **¿Junta sin preguntar cuando los cambios no se tocan?** Recomiendo que sí, con el aviso.
-3. **¿Vale editar el markdown tal cual**, con sus `**` y `#` a la vista? Recomiendo que sí para empezar. Verlo con formato mientras se escribe es otro proyecto.
+Las tomó Ciel el 24-dic-2026 como valores iniciales. **Falta verificarlas con Alex** cuando lo pruebe; se pueden cambiar.
+
+1. **Se guarda solo al salir** de la nota o de la app, con ✓ para guardar sin salir.
+2. **Junta sin preguntar** si los cambios no se tocan, y avisa. Antes de juntar, la app guarda la nota como estaba, para poder **deshacer esa mezcla** desde el aviso.
+3. **El markdown queda a la vista**, para empezar.
+
+Condiciones para hacerlo:
+
+- **`EditText` solo si la medición se mantiene** dentro de una pantalla de Compose, con `#` y `[[`, la barra de formato y la selección. Se mide primero, con un prototipo.
+- **La mezcla se prueba con notas y cambios al azar**: ningún renglón de ninguno de los dos lados se pierde, y lo no tocado queda byte a byte.
 
 [fsp-rename]: https://github.com/aosp-mirror/platform_frameworks_base/blob/6e47c7075b91983ae501114425ea25e6df7690c8/core/java/com/android/internal/content/FileSystemProvider.java#L281-L308
 [fu-unique]: https://github.com/aosp-mirror/platform_frameworks_base/blob/6e47c7075b91983ae501114425ea25e6df7690c8/core/java/android/os/FileUtils.java#L1107-L1121
