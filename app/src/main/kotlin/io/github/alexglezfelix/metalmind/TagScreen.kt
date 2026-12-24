@@ -242,6 +242,9 @@ fun TagScreen(
                 typed = newAlias,
                 label = stringResource(R.string.tag_aliases_add),
                 suggestions = emptyList(),
+                notes = (allAliases - seen.aliases.toSet())
+                    .filter { index.aliasIssue(it, details.name)?.first == VaultIndex.AliasIssue.Absorbs }
+                    .map { stringResource(R.string.tag_alias_absorbs, it, details.name) },
                 error = newAlias.trim().removePrefix("#").takeIf { it.isNotEmpty() }?.let { name ->
                     val issue = index.aliasIssue(name, details.name)
                     when {
@@ -258,17 +261,16 @@ fun TagScreen(
                 },
                 onRemove = { aliases = aliases - it },
             )
-            for (name in allAliases - seen.aliases.toSet()) {
-                if (index.aliasIssue(name, details.name)?.first == VaultIndex.AliasIssue.Absorbs) Note(stringResource(R.string.tag_alias_absorbs, name, details.name))
-            }
             HorizontalDivider(Modifier.padding(top = 12.dp))
             SectionTitle(stringResource(R.string.tag_parents))
             Note(stringResource(R.string.tag_parents_explain, details.name))
             val typedParent = newParent.trim().removePrefix("#")
+            val loop = index.loopWith(details.name, allParents)
             TagNames(
                 names = parents,
                 typed = newParent,
                 label = stringResource(R.string.tag_parents_add),
+                notes = if (loop.isEmpty()) emptyList() else listOf(stringResource(R.string.tag_loop, loop.joinToString(" → "))),
                 suggestions = remember(typedParent, parents, index) {
                     val taken = (parents + details.name).map(TagName::key).toSet()
                     index.suggestions(typedParent).map { it.name }.filter { TagName.key(it) !in taken && index.loopWith(details.name, listOf(it)).size != 2 }.take(8)
@@ -287,8 +289,6 @@ fun TagScreen(
                 },
                 onRemove = { parents = parents - it },
             )
-            val loop = index.loopWith(details.name, allParents)
-            if (loop.isNotEmpty()) Note(stringResource(R.string.tag_loop, loop.joinToString(" → ")), error = true)
         }
     }
 }
@@ -399,6 +399,9 @@ private fun IconPicker(icon: TagIcon?, color: Color, onPick: (TagIcon?) -> Unit)
             all.find(query)
         }
     }
+    // Pocos de entrada: que se vea que abajo hay más que elegir.
+    var all by remember(query) { mutableStateOf(false) }
+    val few = if (query.isBlank()) FEW_ICONS else 3 * FEW_ICONS / 2
     // Un emoji pegado o del teclado vale tal cual.
     val emoji = TagIcon.parse(query.trim()) as? TagIcon.Emoji
     Row(
@@ -428,13 +431,17 @@ private fun IconPicker(icon: TagIcon?, color: Color, onPick: (TagIcon?) -> Unit)
     }
     FlowRow(Modifier.padding(horizontal = 12.dp).selectableGroup()) {
         if (emoji != null) IconOption(emoji, emoji.text, icon == emoji, color, onPick)
-        for (name in found) {
+        for (name in if (all) found else found.take(few)) {
             val option = TagIcon.FromSet("tabler", name)
             IconOption(option, name, icon == option, color, onPick)
         }
     }
+    if (!all && found.size > few) TextButton(onClick = { all = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.tag_icon_more)) }
     if (found.isEmpty() && emoji == null && query.isNotBlank()) Note(stringResource(R.string.tag_icon_nothing))
 }
+
+/** Dos filas en un teléfono. */
+private const val FEW_ICONS = 16
 
 @Composable
 private fun IconOption(option: TagIcon, name: String, selected: Boolean, color: Color, onPick: (TagIcon?) -> Unit) {
@@ -450,7 +457,10 @@ private fun IconOption(option: TagIcon, name: String, selected: Boolean, color: 
     ) { TagMark(option, color) }
 }
 
-/** Una lista de tags con su campo para agregar otro. */
+/**
+ * Una lista de tags con su campo para agregar otro. Lo que dice sobre lo
+ * escrito va arriba del campo: debajo lo taparía el teclado.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TagNames(
@@ -458,6 +468,7 @@ private fun TagNames(
     typed: String,
     label: String,
     suggestions: List<String>,
+    notes: List<String>,
     error: String?,
     onType: (String) -> Unit,
     onAdd: (String) -> Unit,
@@ -473,6 +484,13 @@ private fun TagNames(
             )
         }
     }
+    if (suggestions.isNotEmpty()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (name in suggestions) SuggestionChip(onClick = { onAdd(name) }, label = { Text("#$name") })
+        }
+    }
+    for (note in notes) Note(note)
+    if (error != null) Note(error, error = true)
     val ready = typed.isNotBlank() && error == null
     OutlinedTextField(
         value = typed,
@@ -480,7 +498,6 @@ private fun TagNames(
         label = { Text(label) },
         singleLine = true,
         isError = error != null,
-        supportingText = error?.let { { Text(it) } },
         trailingIcon = {
             IconButton(onClick = { onAdd(typed) }, enabled = ready) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.tag_add)) }
         },
@@ -488,9 +505,4 @@ private fun TagNames(
         keyboardActions = KeyboardActions(onDone = { if (ready) onAdd(typed) }),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
     )
-    if (suggestions.isNotEmpty()) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (name in suggestions) SuggestionChip(onClick = { onAdd(name) }, label = { Text("#$name") })
-        }
-    }
 }
