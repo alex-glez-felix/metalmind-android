@@ -230,11 +230,7 @@ fun EditorField(state: EditorState, onSave: () -> Unit, modifier: Modifier = Mod
             val side = (reading.padding.value * field.resources.displayMetrics.density).toInt()
             if (field.paddingLeft != side) field.setPadding(side, side / 2, side, side / 2)
         },
-        onRelease = { field ->
-            // Sin el campo, el teclado se quedaría tapando lo que sigue.
-            field.context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(field.windowToken, 0)
-            state.detach()
-        },
+        onRelease = { state.detach() },
         modifier = modifier,
     )
 }
@@ -272,6 +268,12 @@ internal class NoteEditText(context: Context, private val state: EditorState) : 
         }
         textCursorDrawable = cursor
         for (handle in listOf(textSelectHandle, textSelectHandleLeft, textSelectHandleRight)) handle?.mutate()?.setTint(color)
+    }
+
+    override fun onDetachedFromWindow() {
+        // Sin el campo, el teclado se quedaría tapando lo que sigue. Después de esto ya no hay ventana a la que pedírselo.
+        context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
+        super.onDetachedFromWindow()
     }
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
