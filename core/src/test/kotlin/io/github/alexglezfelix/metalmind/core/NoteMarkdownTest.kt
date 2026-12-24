@@ -13,7 +13,7 @@ class NoteMarkdownTest {
         is Block.Heading -> listOf(block.rich)
         is Block.CalloutTitle -> listOf(block.rich)
         is Block.Table -> block.header + block.rows.flatten()
-        is Block.Code, is Block.Math, is Block.Rule -> emptyList()
+        is Block.Code, is Block.Math, is Block.Image, is Block.Rule -> emptyList()
     }
 
     private fun texts(md: String) = parse(md).blocks.flatMap(::texts)
@@ -23,6 +23,7 @@ class NoteMarkdownTest {
         when (block) {
             is Block.Code -> block.code
             is Block.Math -> "$$${block.latex}$$"
+            is Block.Image -> "<${block.target}>"
             is Block.Rule -> "───"
             else -> texts(block).joinToString("|") { it.text }
         }
@@ -191,9 +192,9 @@ class NoteMarkdownTest {
     @Test
     fun `tags y wikilinks tocables, con alias`() {
         val md = "ver [[proyectos/rust|Rust]] y [[otra]] y ![[img.png]] #tag"
-        assertEquals("ver Rust y otra y img.png #tag", text(md))
+        assertEquals("ver Rust y otra y img.png #tag\n<img.png>", text(md))
         assertEquals(
-            listOf("Rust -> nota:proyectos/rust", "otra -> nota:otra", "img.png -> nota:img.png", "#tag -> tag:tag"),
+            listOf("Rust -> nota:proyectos/rust", "otra -> nota:otra", "#tag -> tag:tag"),
             links(md),
         )
     }
@@ -223,11 +224,34 @@ class NoteMarkdownTest {
     }
 
     @Test
-    fun `imágenes como su texto alternativo`() {
-        val md = "![un gato](gato.png) ![](fotos/perro.jpg)"
-        assertEquals("un gato perro.jpg", text(md))
-        assertEquals(listOf("un gato", "perro.jpg"), styled(md, TextStyle.Italic))
+    fun `imágenes en su propio bloque`() {
+        val md = "antes\n![un gato](fotos/gato%20negro.png) ![](../perro.JPG)\ndespués"
+        assertEquals("antes\n<fotos/gato negro.png>\n<../perro.JPG>\ndespués", text(md))
+        assertEquals(listOf("un gato", "perro.JPG"), blocks<Block.Image>(md).map { it.alt })
         assertEquals(emptyList(), links(md))
+        val sized = blocks<Block.Image>("![[a.png|300]]\n![[b.webp|300x200]]\n![[c.gif|Un mapa|120]]\n![Pie|80](d.png)\n![[e.png|Foto 2]]")
+        assertEquals(listOf(300, 300, 120, 80, null), sized.map { it.width })
+        assertEquals(listOf("a.png", "b.webp", "Un mapa", "Pie", "Foto 2"), sized.map { it.alt })
+    }
+
+    @Test
+    fun `una imagen entre texto deja su nombre y va debajo`() {
+        val md = "mira ![el mapa](mapa.png) aquí\n- paso ![[p.png]]\n- otro"
+        assertEquals("mira el mapa aquí\n<mapa.png>\n• paso p.png\n<p.png>\n• otro", text(md))
+        assertEquals(listOf("el mapa", "p.png"), styled(md, TextStyle.Italic))
+        assertEquals(listOf(0, 1), blocks<Block.Image>(md).map { it.frame.level })
+        // En una celda o un título solo cabe el nombre.
+        assertEquals("a|b.png", text("| a |\n|---|\n| ![[b.png]] |"))
+        assertEquals("Con x.png", text("# Con ![[x.png]]"))
+        assertEquals("tip", blocks<Block.Image>("> [!tip] T\n> ![[x.png]]").single().frame.quotes.single().callout)
+    }
+
+    @Test
+    fun `lo que no es una imagen del vault sigue siendo un link`() {
+        assertEquals(listOf("audio.m4a -> nota:audio.m4a", "otra -> nota:otra"), links("![[audio.m4a]] ![[otra]]"))
+        assertEquals(listOf("foto -> https://a.org/x.png"), links("![foto](https://a.org/x.png)"))
+        assertEquals(emptyList(), links("![x](data:image/png;base64,AAAA)"))
+        assertEquals(listOf("foto.png -> nota:foto.png"), links("[[foto.png]]"))
     }
 
     @Test

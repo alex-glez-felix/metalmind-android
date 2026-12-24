@@ -13,6 +13,8 @@ package io.github.alexglezfelix.metalmind.core
  *   `[texto](otra-nota.md)` también abre la nota. `[texto](https://…)`,
  *   `<https://…>` y las URL sueltas abren el navegador.
  * - Comentarios `%% %%` ocultos.
+ * - Imágenes del vault (`![[foto.png|300]]`, `![alt](foto.png)`) en su propio
+ *   bloque; con más texto en la línea, queda su nombre y la imagen va debajo.
  * - Fórmulas `$…$` y `$$…$$`, con las reglas de Metalmind (`math.rs`), sin tocar
  *   lo de dentro. El HTML queda tal cual.
  *
@@ -70,6 +72,9 @@ object NoteMarkdown {
         private val quotes = ArrayList<Quote>()
         private val lists = arrayListOf(ArrayList<Item>())
         private var quoteIds = 0
+
+        /** Las imágenes de esta línea, y el tramo de [out] con el nombre de cada una. */
+        private val images = ArrayList<Pair<Block.Image, IntRange>>()
 
         /** Un `%%` de esta línea que no cierra en ella. */
         private var commentOpened = false
@@ -156,6 +161,8 @@ object NoteMarkdown {
         private inline fun capture(write: () -> Unit): RichText {
             flush()
             write()
+            // En un título o en una celda queda su nombre.
+            images.clear()
             return take()
         }
 
@@ -311,16 +318,43 @@ object NoteMarkdown {
                 }
             }
             val textStart = out.length
+            images.clear()
             inline(at, to)
             if (done) styled(textStart, out.length, TextStyle.Done)
-            if (out.substring(lineStart).isBlank()) {
-                // No había más que un comentario.
+            if (onlyImages(lineStart)) {
+                // Tampoco si no había más que un comentario.
                 out.setLength(lineStart)
                 spans.removeAll { it.start >= lineStart }
-                return
+            } else {
+                if (indent != null) indents += indent.copy(end = out.length)
+                endLine()
             }
-            if (indent != null) indents += indent.copy(end = out.length)
-            endLine()
+            if (images.isEmpty()) return
+            val found = images.map { (image, _) -> image.copy(frame = frame(indent?.level ?: 0)) }
+            images.clear()
+            found.forEach(::add)
+        }
+
+        /** Si lo escrito desde [from] no dice nada aparte de los nombres de sus imágenes. */
+        private fun onlyImages(from: Int): Boolean {
+            var at = from
+            for ((_, name) in images) {
+                if (out.substring(at, name.first).isNotBlank()) return false
+                at = name.last + 1
+            }
+            return out.substring(at).isBlank()
+        }
+
+        /** Una imagen en la línea: se ve [alt], o el nombre del archivo, y la imagen va aparte. */
+        private fun image(target: String, alt: String) {
+            // `![[foto.png|300]]`, `|300x200` o `|texto|300`: el último número es el ancho.
+            val size = IMAGE_WIDTH.find(alt)
+            val name = (if (size == null) alt else alt.substring(0, size.range.first)).trim().ifEmpty { target.substringAfterLast('/') }
+            val s = out.length
+            out.append(name)
+            styled(s, out.length, TextStyle.Italic)
+            val width = size?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
+            images += Block.Image(target, name, width, frame()) to (s until out.length)
         }
 
         private fun endLine() {
@@ -550,6 +584,11 @@ object NoteMarkdown {
             val next = if (i + 1 < to) src[i + 1] else null
             markup[i]?.let { m ->
                 if (m.end <= to) {
+                    if (c == '!' && m is TagScanner.Link && VaultFiles.isImage(m.target)) {
+                        val inner = src.substring(i + 3, m.end - 2)
+                        image(m.target.trim(), inner.substringAfter('|', ""))
+                        return m.end
+                    }
                     val s = out.length
                     when (m) {
                         is TagScanner.Tag -> out.append(src, i, m.end)
@@ -783,6 +822,13 @@ object NoteMarkdown {
                 if (title.isNotEmpty() && title[0] !in "\"'(") return null
                 inside.substringBefore(' ')
             }
+            if (image && SCHEME.matchAt(destination, 0) == null) {
+                val target = percentDecoded(destination.substringBefore('#').substringBefore('?'))
+                if (VaultFiles.isImage(target)) {
+                    image(target, src.substring(open + 1, labelClose))
+                    return parenClose + 1
+                }
+            }
             val s = out.length
             if (image) {
                 val alt = src.substring(open + 1, labelClose)
@@ -796,7 +842,7 @@ object NoteMarkdown {
             }
             if (out.length > s) {
                 when {
-                    SCHEME.matchAt(destination, 0) != null -> spans += WebLink(s, out.length, destination)
+                    SCHEME.matchAt(destination, 0) != null -> if (!destination.startsWith("data:")) spans += WebLink(s, out.length, destination)
                     destination.isNotEmpty() && !destination.startsWith("#") && !image ->
                         noteTarget(destination)?.let { spans += NoteLink(s, out.length, it) }
                 }
@@ -921,6 +967,7 @@ object NoteMarkdown {
     private val SEPARATOR_CHARS = Regex("^(?=.*-)(?=.*\\|)[-:| \\t>]+$")
     private val ALIGN = Regex("(:?)-+(:?)")
     private val LINE_BREAK = Regex("^<br[ \\t]*/?>", RegexOption.IGNORE_CASE)
+    private val IMAGE_WIDTH = Regex("(?:^|\\|)[ \\t]*(\\d{1,5})(?:x\\d{1,5})?[ \\t]*$")
     private val SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]{1,31}:(?://)?[^\\s]")
     private val EMAIL = Regex("^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$")
     private val BARE_URL = Regex("^https?://[^\\s<>\\[\\]]+", RegexOption.IGNORE_CASE)

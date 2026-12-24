@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import io.github.alexglezfelix.metalmind.core.NoteFile
+import io.github.alexglezfelix.metalmind.core.VaultFiles
 import io.github.alexglezfelix.metalmind.core.VaultIndex
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -32,11 +33,15 @@ class VaultCache(context: Context, private val tree: Uri) {
         }
     }
 
+    /** El índice al día y las imágenes que hay en el vault. */
+    class Refreshed(val index: VaultIndex, val images: VaultFiles)
+
     /** [index] al día con el vault, y guardado si cambió. */
-    fun refresh(index: VaultIndex): VaultIndex {
-        val next = index.refresh(listNotes(), ::read)
+    fun refresh(index: VaultIndex): Refreshed {
+        val images = mutableListOf<NoteFile>()
+        val next = index.refresh(listNotes(images), ::read)
         if (next !== index) save(next)
-        return next
+        return Refreshed(next, VaultFiles(images))
     }
 
     private fun save(index: VaultIndex) {
@@ -50,8 +55,11 @@ class VaultCache(context: Context, private val tree: Uri) {
         }
     }
 
-    /** Los `.md` de la carpeta y sus subcarpetas, sin las ocultas (`.git`, `.stversions`, …). */
-    private fun listNotes(): List<NoteFile> {
+    /**
+     * Los `.md` de la carpeta y sus subcarpetas, sin las ocultas (`.git`,
+     * `.stversions`, …). De paso, las imágenes van a [images].
+     */
+    private fun listNotes(images: MutableList<NoteFile>): List<NoteFile> {
         val notes = mutableListOf<NoteFile>()
         // Cada carpeta pendiente con su ruta dentro de la elegida (`proyectos/`).
         val pending = ArrayDeque<Pair<String, String>>()
@@ -75,6 +83,8 @@ class VaultCache(context: Context, private val tree: Uri) {
                         c.getString(2) == Document.MIME_TYPE_DIR -> pending += id to "$prefix$name/"
                         name.endsWith(".md", ignoreCase = true) ->
                             notes += NoteFile(id, c.getLong(3), c.getLong(4), "$prefix$name")
+                        VaultFiles.isImage(name) ->
+                            images += NoteFile(id, c.getLong(3), c.getLong(4), "$prefix$name")
                     }
                 }
             }

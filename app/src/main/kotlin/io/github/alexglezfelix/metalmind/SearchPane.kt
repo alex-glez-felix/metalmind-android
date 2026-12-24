@@ -80,7 +80,7 @@ class SearchState(
     fieldState: MutableState<TextFieldValue>,
     selectedState: MutableState<String?>,
     openedState: MutableState<List<String>>,
-    private val vault: VaultState = VaultState(),
+    internal val vault: VaultState = VaultState(),
 ) {
     /** `null` mientras se lee la caché; después, al día con el vault. */
     val index: VaultIndex? get() = vault.index
@@ -290,6 +290,7 @@ fun OpenNote(state: SearchState, pins: PinnedNotes, modifier: Modifier = Modifie
     key(id) {
         NoteScreen(
             note = note,
+            vault = state.vault,
             onBack = { state.back() },
             onTag = state::searchTag,
             onLink = { target ->

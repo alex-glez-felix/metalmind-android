@@ -105,6 +105,12 @@ sealed interface Block {
     /** Una fórmula `$$…$$` en sus propias líneas; [latex] sin los `$$`. */
     data class Math(val latex: String, override val frame: Frame) : Block
 
+    /**
+     * Una imagen del vault; [target] como lo resuelve [VaultFiles.resolve], y
+     * [width] el ancho que pide la nota (`![[foto.png|300]]`).
+     */
+    data class Image(val target: String, val alt: String, val width: Int?, override val frame: Frame) : Block
+
     data class Rule(override val frame: Frame) : Block
 }
 
@@ -122,6 +128,7 @@ class NoteDocument(val blocks: List<Block>) {
             is Block.Code -> verbatim(block.code)
             is Block.Math -> verbatim(block.latex)
             is Block.Table -> (sequenceOf(block.header) + block.rows).map(::row)
+            is Block.Image -> verbatim(block.alt)
             is Block.Rule -> emptySequence()
         }
     }

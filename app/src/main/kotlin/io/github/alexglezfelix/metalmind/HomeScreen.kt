@@ -182,7 +182,7 @@ private fun VaultBrowser(
     fun NotePane(id: String, modifier: Modifier) {
         scrolls.SaveableStateProvider(scrollKey(stack)) {
             BrowsedNote(
-                index = vault.index,
+                vault = vault,
                 id = id,
                 pins = pins,
                 snackbar = snackbar,
@@ -334,7 +334,7 @@ private fun NoteListPane(
 
 @Composable
 private fun BrowsedNote(
-    index: VaultIndex?,
+    vault: VaultState,
     id: String,
     pins: PinnedNotes,
     snackbar: SnackbarHostState,
@@ -343,6 +343,7 @@ private fun BrowsedNote(
     onLink: (String) -> Unit,
     modifier: Modifier,
 ) {
+    val index = vault.index
     if (index == null) {
         // La caché todavía se está leyendo (el sistema mató la app con la nota abierta).
         Surface(modifier.fillMaxSize()) {}
@@ -351,6 +352,7 @@ private fun BrowsedNote(
     val note = index.note(id)
     NoteScreen(
         note = note,
+        vault = vault,
         onBack = onBack,
         onTag = onTag,
         onLink = onLink,

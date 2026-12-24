@@ -1,5 +1,6 @@
 package io.github.alexglezfelix.metalmind
 
+import android.os.Build
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +61,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun NoteScreen(
     note: IndexedNote?,
+    vault: VaultState,
     onBack: () -> Unit,
     onTag: (String) -> Unit,
     onLink: (String) -> Unit,
@@ -98,6 +101,7 @@ fun NoteScreen(
             tags = remember(note.text) { frontmatterTags(note.text) },
             list = list,
             text = rememberNoteText(onTag, onLink, snackbar),
+            images = remember(vault.images, note.path) { NoteImages(vault.images, note.path) },
             onTag = onTag,
             modifier = Modifier.padding(padding),
         )
@@ -131,10 +135,17 @@ private fun rememberNoteText(onTag: (String) -> Unit, onLink: (String) -> Unit, 
     }
     val scheme = MaterialTheme.colorScheme
     val colors = remember(scheme) { NoteColors(scheme) }
+    val clipboard = LocalClipboardManager.current
+    val copied = stringResource(R.string.copied)
+    val copy by rememberUpdatedState<(String) -> Unit> { code ->
+        clipboard.setText(AnnotatedString(code))
+        // Desde Android 13 el sistema ya enseña lo copiado.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) scope.launch { snackbar.showSnackbar(copied) }
+    }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     return remember(colors, measurer, density) {
-        NoteTextStyle(colors, NoteActions({ tag(it) }, { link(it) }, { url(it) }), measurer, density)
+        NoteTextStyle(colors, NoteActions({ tag(it) }, { link(it) }, { url(it) }, { copy(it) }), measurer, density)
     }
 }
 
@@ -144,6 +155,7 @@ private fun NoteBody(
     tags: List<String>,
     list: LazyListState,
     text: NoteTextStyle,
+    images: NoteImages,
     onTag: (String) -> Unit,
     modifier: Modifier,
 ) {
@@ -155,7 +167,7 @@ private fun NoteBody(
             LazyColumn(state = list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), modifier = Modifier.fillMaxSize()) {
                 // Siempre está, aunque no haya tags: los bloques empiezan en el elemento 1.
                 item(contentType = "tags") { DisableSelection { NoteTags(tags, onTag) } }
-                items(pieces.size, contentType = { pieces[it].block::class }) { NoteBlock(pieces, it, text) }
+                items(pieces.size, contentType = { pieces[it].block::class }) { NoteBlock(pieces, it, text, images) }
             }
         }
     }

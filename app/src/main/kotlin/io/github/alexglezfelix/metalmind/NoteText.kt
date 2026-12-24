@@ -1,11 +1,25 @@
 package io.github.alexglezfelix.metalmind
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.ParagraphStyle
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextMeasurer
@@ -31,19 +45,35 @@ import io.github.alexglezfelix.metalmind.core.WebLink
 import io.github.alexglezfelix.metalmind.core.TextStyle as NoteStyle
 
 /** Colores de la nota, del tema. */
-data class NoteColors(val text: Color, val link: Color, val code: Color, val muted: Color, val highlight: Color, val line: Color) {
+data class NoteColors(
+    val text: Color,
+    val link: Color,
+    val onLink: Color,
+    val code: Color,
+    val muted: Color,
+    val highlight: Color,
+    val line: Color,
+    val dark: Boolean,
+) {
     constructor(scheme: ColorScheme) : this(
         text = scheme.onSurface,
         link = scheme.primary,
+        onLink = scheme.onPrimary,
         code = scheme.surfaceVariant,
         muted = scheme.onSurfaceVariant,
         highlight = scheme.tertiaryContainer,
         line = scheme.outlineVariant,
+        dark = scheme.surface.luminance() < 0.5f,
     )
 }
 
 /** A dónde lleva cada cosa que se toca en una nota. */
-class NoteActions(val onTag: (String) -> Unit, val onLink: (String) -> Unit, val onUrl: (String) -> Unit)
+class NoteActions(
+    val onTag: (String) -> Unit,
+    val onLink: (String) -> Unit,
+    val onUrl: (String) -> Unit,
+    val onCopy: (String) -> Unit,
+)
 
 /** Lo que hace falta para armar el texto de una nota: no cambia mientras se lee. */
 class NoteTextStyle(
@@ -62,7 +92,15 @@ class NoteTextStyle(
         // un renglón vacío de más. En su lugar va U+2060, que no se ve ni agrega
         // renglón, y al copiar vuelve a ser `\n`.
         val lined = rich.indents.isNotEmpty() || separator == LINE_SEPARATOR
-        append(if (lined) rich.text.replace('\n', LINE_SEPARATOR) else rich.text)
+        val text = if (lined) rich.text.replace('\n', LINE_SEPARATOR) else rich.text
+        // Las casillas se dibujan: en algunas fuentes su carácter es un emoji.
+        var at = 0
+        for (box in rich.spans.filterIsInstance<TaskBox>().sortedBy { it.start }) {
+            append(text, at, box.start)
+            appendInlineContent(if (box.checked) TASK_DONE else TASK, text.substring(box.start, box.end))
+            at = box.end
+        }
+        append(text, at, text.length)
         append(separator)
         if (lined) paragraphs(rich, style)
         for (span in rich.spans) {
@@ -102,9 +140,38 @@ class NoteTextStyle(
 
     /** El ancho real de la viñeta: con un aproximado, el texto no queda alineado. */
     private fun markerWidth(marker: String, style: TextStyle): TextUnit = markers.getOrPut(marker to style.fontSize) {
+        val task = marker[0] == '☐' || marker[0] == '☑'
         // Un espacio duro mide lo mismo, pero al final de línea también cuenta.
-        val px = measurer.measure(marker.replace(' ', '\u00A0'), style, maxLines = 1).size.width
-        with(density) { px.toSp() }
+        val text = (if (task) marker.substring(1) else marker).replace(' ', '\u00A0')
+        val px = measurer.measure(text, style, maxLines = 1).size.width
+        with(density) { (px + if (task) style.fontSize.toPx() * TASK_EM else 0f).toSp() }
+    }
+
+    /** Lo que se dibuja dentro del texto. */
+    val inline: Map<String, InlineTextContent> = mapOf(TASK to taskBox(false), TASK_DONE to taskBox(true))
+
+    private fun taskBox(checked: Boolean) = InlineTextContent(
+        Placeholder(TASK_EM.em, TASK_EM.em, PlaceholderVerticalAlign.TextCenter),
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val side = size.minDimension
+            val stroke = side * 0.09f
+            val edge = side * 0.08f
+            val box = Size(side - 2 * edge, side - 2 * edge)
+            val corner = CornerRadius(side * 0.18f)
+            if (checked) {
+                drawRoundRect(colors.link, Offset(edge, edge), box, corner)
+                val tick = Path().apply {
+                    moveTo(side * 0.28f, side * 0.52f)
+                    lineTo(side * 0.44f, side * 0.67f)
+                    lineTo(side * 0.73f, side * 0.35f)
+                }
+                drawPath(tick, colors.onLink, style = Stroke(side * 0.11f, cap = StrokeCap.Round))
+            } else {
+                val inset = edge + stroke / 2
+                drawRoundRect(colors.muted, Offset(inset, inset), Size(side - 2 * inset, side - 2 * inset), corner, Stroke(stroke))
+            }
+        }
     }
 
     private fun spanStyle(style: NoteStyle): SpanStyle = when (style) {
@@ -121,6 +188,11 @@ class NoteTextStyle(
 
 /** Dónde empieza la viñeta de una lista de nivel [level]. Pasado el octavo, ya no cabe más sangría. */
 fun listIndentEm(level: Int): Float = if (level == 0) 0f else 0.3f + 1.4f * (minOf(level, 8) - 1)
+
+/** Lo que mide una casilla de lado. */
+private const val TASK_EM = 1.15f
+private const val TASK = "tarea"
+private const val TASK_DONE = "hecha"
 
 /** Un carácter invisible que casi nunca está en una nota. Al copiar es un salto de línea. */
 const val LINE_SEPARATOR = '\u2060'
