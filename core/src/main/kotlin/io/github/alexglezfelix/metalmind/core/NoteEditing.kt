@@ -149,8 +149,8 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
      * que ahora preguntará. Lo que se escribió después, que es [now] o el
      * borrador que haya, va con lo demás: [since] es de donde parte [now], que no
      * es la mezcla si la pantalla todavía no la había leído. Con [version], va
-     * también el borrador que haya si no es ese, que es de otra pantalla. `false` si la nota ya es otra o
-     * no se pudo: entonces no cambia nada.
+     * también el borrador que haya si no es ese, que es de otra pantalla.
+     * `false` si la nota ya es otra o no se pudo: entonces no cambia nada.
      */
     @Synchronized
     fun undo(joined: Joined, now: String? = null, since: ByteArray? = null, version: Long? = null): Boolean {
