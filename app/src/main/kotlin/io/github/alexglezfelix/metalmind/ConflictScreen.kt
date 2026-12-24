@@ -132,8 +132,9 @@ private fun Place(place: MergeConflict, chosen: MergeChoice, onChoose: (MergeCho
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
             .padding(vertical = 8.dp),
     ) {
-        Side(stringResource(R.string.merge_mine), place.mine)
-        Side(stringResource(R.string.merge_theirs), place.theirs)
+        // Tras separar una mezcla también se pregunta por lo que cambió un solo lado.
+        Side(stringResource(if (place.mine == place.base) R.string.merge_mine_same else R.string.merge_mine), place.mine)
+        Side(stringResource(if (place.theirs == place.base) R.string.merge_theirs_same else R.string.merge_theirs), place.theirs)
         Column(Modifier.selectableGroup()) {
             for (choice in listOf(MergeChoice.Both, MergeChoice.Mine, MergeChoice.Theirs)) {
                 Row(

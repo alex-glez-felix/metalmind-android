@@ -696,7 +696,7 @@ private fun CaptureScreen(
         Box(Modifier.weight(1f).focusRequester(noteFocus).focusable()) {
             val open = search.openNote
             if (open != null) {
-                OpenNote(search, pins)
+                OpenNote(search, current, pins)
                 LaunchedEffect(open) { if (!search.fieldFocused) noteFocus.requestFocus() }
             } else {
                 CapturePane(
