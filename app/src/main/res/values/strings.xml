@@ -314,6 +314,7 @@
     <string name="tag_icon_none">Sin ícono</string>
     <string name="tag_icon_emoji">Emoji</string>
     <string name="tag_icon_search">Buscar un ícono o poner un emoji</string>
+    <string name="tag_icon_more">Más íconos</string>
     <string name="tag_icon_nothing">Ninguno se llama así. Los nombres están en inglés; las palabras más comunes también valen en español.</string>
     <string name="tag_aliases">Otros nombres</string>
     <string name="tag_aliases_explain">Lo que tenga uno de estos cuenta como #%1$s.</string>
