@@ -16,8 +16,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.TextAttribute
 import android.widget.EditText
+import androidx.annotation.RequiresApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -287,6 +291,38 @@ internal class NoteEditText(context: Context, private val state: EditorState) : 
         super.onDetachedFromWindow()
     }
 
+    /** Dónde empieza la palabra que el teclado tenía a medias al mandar el cambio que se está aplicando; -1 si ninguna. */
+    private var composingAt = -1
+
+    /**
+     * Con Enter, el teclado en pantalla confirma la palabra y manda el salto de
+     * una vez, y Android le quita la marca de «a medias» antes de avisar del
+     * cambio ([Enter]): hay que mirarla aquí.
+     */
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        val connection = super.onCreateInputConnection(outAttrs) ?: return null
+        return object : InputConnectionWrapper(connection, false) {
+            override fun commitText(text: CharSequence?, newCursorPosition: Int) = committing { super.commitText(text, newCursorPosition) }
+
+            @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+            override fun commitText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?) =
+                committing { super.commitText(text, newCursorPosition, textAttribute) }
+
+            private fun committing(commit: () -> Boolean): Boolean {
+                composingAt = BaseInputConnection.getComposingSpanStart(getText())
+                try {
+                    return commit()
+                } finally {
+                    composingAt = -1
+                }
+            }
+        }
+    }
+
+    /** Las flechas no sacan del campo: en el último renglón, abajo pasaría el foco a la barra. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        super.onKeyDown(keyCode, event) || keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
+
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         @Suppress("SENSELESS_COMPARISON")
@@ -319,14 +355,13 @@ internal class NoteEditText(context: Context, private val state: EditorState) : 
 
     /** Sigue la lista cuando lo que se escribió es solo un salto de línea, y avisa de cada cambio. */
     private inner class Enter : TextWatcher {
-        private var composing = false
+        private var composing = -1
         private var removed = ""
         private var broke = -1
         private var continuing = false
 
         override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
-            val from = BaseInputConnection.getComposingSpanStart(text)
-            composing = from in 0..start
+            composing = if (composingAt >= 0) composingAt else BaseInputConnection.getComposingSpanStart(text)
             removed = if (state.silent || state.replaying) "" else s.substring(start, start + count)
         }
 
@@ -335,12 +370,7 @@ internal class NoteEditText(context: Context, private val state: EditorState) : 
             if (state.silent || state.replaying) return
             state.history.edited(start, removed, s.substring(start, start + count), SystemClock.uptimeMillis(), joined = continuing)
             state.historyChanged()
-            if (continuing || count == 0) return
-            val end = start + count
-            if (s[end - 1] != '\n') return
-            // Una palabra con su salto solo vale si el teclado la tenía a medias; si no, se pegó.
-            if (count > 1 && (!composing || (start until end - 1).any { s[it] == '\n' })) return
-            broke = end
+            if (!continuing && LocalEdits.typedBreak(s, start, count, composing)) broke = start + count
         }
 
         override fun afterTextChanged(s: Editable) {

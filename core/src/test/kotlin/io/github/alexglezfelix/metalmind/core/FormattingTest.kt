@@ -141,6 +141,19 @@ class FormattingTest {
     }
 
     @Test
+    fun `Enter en una lista con números pone el que sigue`() {
+        fun enter(text: String) = Formatting.newline("$text\n", text.length + 1)?.text
+        assertEquals("1. uno\n2. ", enter("1. uno"))
+        assertEquals("  9) nueve\n  10) ", enter("  9) nueve"))
+        assertEquals("3. [x] hecho\n4. [ ] ", enter("3. [x] hecho"))
+        // Vacío, la termina.
+        assertEquals("1. uno\n", enter("1. uno\n2. "))
+        // En medio de un renglón, lo que sigue pasa al nuevo; los demás números quedan como estén.
+        assertEquals("1. uno\n2.  dos\n2. tres", Formatting.newline("1. uno\n dos\n2. tres", 7)?.text)
+        for (no in listOf("1.uno", "2024", "3.5 kg", "123456789. x", "a 1. b")) assertNull(enter(no), no)
+    }
+
+    @Test
     fun `Enter que además corrige la palabra a medias sigue la lista`() {
         // El teclado en pantalla cambia "lehce" por "leche" y escribe el salto de una vez.
         assertEquals(Formatted("- leche\n- ", 10, 10), Formatting.typedNewline("- lehce", 7, 7, "- leche\n", 8, composing = 2))
