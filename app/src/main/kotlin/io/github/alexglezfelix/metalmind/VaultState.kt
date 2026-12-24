@@ -19,7 +19,7 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /** El índice del vault para una pantalla: primero el de la caché, después al día. */
 @Stable
-class VaultState(val tree: Uri) {
+class VaultState {
     /** `null` mientras se lee la caché; después, al día con el vault. */
     var index by mutableStateOf<VaultIndex?>(null)
         private set
@@ -64,7 +64,7 @@ class VaultState(val tree: Uri) {
 @Composable
 fun rememberVaultState(tree: Uri): VaultState {
     val context = LocalContext.current
-    val state = remember(tree) { VaultState(tree) }
+    val state = remember(tree) { VaultState() }
     // Al volver a la app se relee lo que cambió: la pantalla puede vivir mucho.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { state.refresh() }
     LaunchedEffect(state, state.refreshes) { state.load(context, tree) }

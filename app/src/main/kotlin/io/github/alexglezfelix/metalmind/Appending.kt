@@ -4,19 +4,19 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,6 +70,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Lo único de la app que cambia notas que ya existen; solo con [VaultSettings.editNotes]. Uno por proceso. */
 object Appending {
@@ -136,11 +137,12 @@ class AppendState(val note: String, private val drafts: AppendDrafts) {
 /** `null` si no se permite modificar notas o no hay ninguna. */
 @OptIn(FlowPreview::class)
 @Composable
-fun rememberAppendState(note: IndexedNote?, tree: Uri): AppendState? {
+fun rememberAppendState(note: IndexedNote?): AppendState? {
     val context = LocalContext.current
-    var allowed by remember { mutableStateOf(VaultSettings(context).editNotes) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { allowed = VaultSettings(context).editNotes }
-    val uri = note?.takeIf { allowed }?.let { Appending.uri(tree, it.id) } ?: return null
+    fun allowedFolder() = VaultSettings(context).run { if (editNotes) folder else null }
+    var tree by remember { mutableStateOf(allowedFolder()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tree = allowedFolder() }
+    val uri = note?.let { tree?.let { folder -> Appending.uri(folder, it.id) } } ?: return null
     val state = remember(uri) { AppendState(uri, Appending.drafts(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { state.keep() }
     LaunchedEffect(state) { snapshotFlow { state.field.text }.debounce(DRAFT_MS).collect { state.keep() } }
@@ -150,10 +152,11 @@ fun rememberAppendState(note: IndexedNote?, tree: Uri): AppendState? {
 
 /**
  * El campo al pie de la nota: lo escrito va al final, tal cual. Atrás lo cierra
- * y lo escrito queda de borrador en esa nota.
+ * y lo escrito queda de borrador en esa nota. [onDone] dice cómo salió: al
+ * guardar, este campo ya no está para mostrarlo.
  */
 @Composable
-fun AppendBar(state: AppendState, noteText: String, index: VaultIndex, snackbar: SnackbarHostState, onSaved: () -> Unit) {
+fun AppendBar(state: AppendState, noteText: String, index: VaultIndex, onDone: (message: String, saved: Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
@@ -196,7 +199,6 @@ fun AppendBar(state: AppendState, noteText: String, index: VaultIndex, snackbar:
             }
             state.saving = false
             state.keep()
-            onSaved()
             val message = when (result) {
                 AppendResult.Saved -> saved
                 is AppendResult.NotSaved -> result.cause?.let { failedBecause.format(it) } ?: failed
@@ -204,7 +206,7 @@ fun AppendBar(state: AppendState, noteText: String, index: VaultIndex, snackbar:
                 AppendResult.Gone -> gone
                 is AppendResult.NotEditable -> if (result.reason == EditResult.Reason.TooBig) tooBig else notText
             }
-            snackbar.showSnackbar(message, duration = if (result == AppendResult.Saved) SnackbarDuration.Short else SnackbarDuration.Long)
+            onDone(message, result == AppendResult.Saved)
         }
     }
 
@@ -312,4 +314,20 @@ fun InterruptedAppends(tree: Uri, allowed: Boolean, onChanged: () -> Unit, onOpe
     )
 }
 
+/**
+ * Lleva la lista al final de su elemento [item], aunque sea más alto que la
+ * pantalla, y lo sigue mientras el teclado termina de subir o bajar.
+ */
+suspend fun LazyListState.showEnd(item: Int) {
+    withTimeoutOrNull(KEYBOARD_MS) {
+        snapshotFlow { layoutInfo.viewportSize }.collect {
+            scrollToItem(item)
+            val shown = layoutInfo.visibleItemsInfo.firstOrNull { it.index == item } ?: return@collect
+            val hidden = shown.offset + shown.size - (layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding)
+            if (hidden > 0) scrollBy(hidden.toFloat())
+        }
+    }
+}
+
 private const val DRAFT_MS = 500L
+private const val KEYBOARD_MS = 800L

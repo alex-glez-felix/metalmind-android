@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SuggestionChip
@@ -109,13 +110,13 @@ fun NoteScreen(
     outline?.let { current ->
         if (headings.isNotEmpty()) NoteOutline(headings, current, ::goTo, onClose = { outline = null })
     }
-    val append = rememberAppendState(note, vault.tree)
+    val append = rememberAppendState(note)
     // Lo que decía la nota al guardar: cuando diga otra cosa, a ver lo agregado.
     var before by remember(note?.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(pieces) {
         if (before == null || before == note?.text || pieces.isEmpty()) return@LaunchedEffect
-        list.scrollToItem(pieces.size)
         before = null
+        list.showEnd(pieces.size)
     }
     val headingMissing = stringResource(R.string.heading_missing)
     // `[[#Título]]` no sale de la nota; los demás links, sí.
@@ -154,7 +155,7 @@ fun NoteScreen(
                     onClick = {
                         append.open = true
                         append.asked = true
-                        scope.launch { list.scrollToItem(pieces.size) }
+                        scope.launch { list.showEnd(pieces.size) }
                     },
                 ) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.append)) }
             }
@@ -165,10 +166,10 @@ fun NoteScreen(
                     append,
                     note.text,
                     vault.index ?: VaultIndex.EMPTY,
-                    snackbar,
-                    onSaved = {
-                        before = note.text
+                    onDone = { message, saved ->
+                        if (saved) before = note.text
                         vault.refresh()
+                        scope.launch { snackbar.showSnackbar(message, duration = if (saved) SnackbarDuration.Short else SnackbarDuration.Long) }
                     },
                 )
             }
@@ -195,7 +196,7 @@ fun NoteScreen(
                 images = remember(vault.images, note.path) { NoteImages(vault.images, note.path) },
                 links = links,
                 // Que el botón no tape el final.
-                bottom = if (append != null) 88.dp else 8.dp,
+                bottom = if (append != null && !append.open) 88.dp else 8.dp,
                 onTag = onTag,
                 onOpen = onOpen,
             )
