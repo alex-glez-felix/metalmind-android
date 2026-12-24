@@ -139,6 +139,9 @@ fun NoteScreen(
         }
     }
     fun startAppending(state: AppendState) {
+        // Con dos paneles la nota ya podía estar abierta, y su borrador acaba de cambiar.
+        state.keep()
+        state.refresh()
         state.open = true
         state.asked = true
         scope.launch { list.showEnd(pieces.size) }

@@ -1,6 +1,7 @@
 package io.github.alexglezfelix.metalmind
 
 import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,15 +38,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.alexglezfelix.metalmind.core.EditResult
 import io.github.alexglezfelix.metalmind.core.EditorResult
 import io.github.alexglezfelix.metalmind.core.VaultIndex
+import java.io.IOException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
@@ -75,38 +81,35 @@ fun EditorScreen(
     LaunchedEffect(session) { snapshotFlow { session.field.changes }.drop(1).debounce(DRAFT_MS).collect { session.keep() } }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { session.keep() }
 
-    /** Qué decir de cómo salió; con `null`, nada. */
-    suspend fun tell(result: EditorResult?) {
-        val message = message(context, result) ?: return
-        val joined = (result as? EditorResult.Saved)?.joined
-        val answer = snackbar.showSnackbar(
-            message,
-            actionLabel = if (joined != null) context.getString(R.string.editor_unjoin) else null,
-            duration = SnackbarDuration.Long,
-        )
-        if (joined != null && answer == SnackbarResult.ActionPerformed) {
-            val undone = session.undo(joined)
-            saved()
-            snackbar.showSnackbar(context.getString(if (undone) R.string.editor_undone else R.string.editor_undo_failed), duration = SnackbarDuration.Long)
-        }
-    }
+    // Con la nota en otra pantalla, esta ya no guarda ni cierra nada.
+    val owner = remember(session) { session.owner }
+    fun mine() = session.owner === owner
 
-    // Al salir de la app. El aviso espera a que se vuelva.
+    // Al salir de la app. El aviso espera a que se vuelva ([EditorNotices]).
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        Editing.scope.launch {
+        if (mine()) Editing.scope.launch {
             val result = session.save() ?: return@launch
             saved()
-            scope.launch { tell(result) }
+            Editing.tell(session.note, result)
         }
     }
     // Al irse a otra nota sin pasar por Atrás (con dos paneles, por ejemplo).
     DisposableEffect(session) {
         onDispose {
+            if (!mine()) return@onDispose
+            session.owner = null
             session.keep()
-            Editing.scope.launch { if (session.save() != null) saved() }
+            Editing.scope.launch {
+                val result = session.save()
+                if (result != null) saved()
+                Editing.tell(session.note, result, title)
+                Editing.release(session)
+            }
         }
     }
 
+    // Con lo escrito solo en la pantalla no se cierra, por mucho que se pida.
+    var stuck by remember(session) { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     fun leave() {
         if (leaving) return
@@ -115,12 +118,47 @@ fun EditorScreen(
             val result = session.save()
             if (result != null) saved()
             leaving = false
+            if (!mine()) return@launch
+            if (session.onlyHere) {
+                stuck = true
+                return@launch
+            }
             onClose()
-            // La pantalla de lectura sigue ahí para decirlo.
-            message(context, result)?.let { text -> snackbar.showSnackbar(text, duration = SnackbarDuration.Long) }
+            Editing.tell(session.note, result)
         }
     }
     BackHandler(onBack = ::leave)
+    if (stuck) {
+        val clipboard = LocalClipboardManager.current
+        AlertDialog(
+            onDismissRequest = { stuck = false },
+            title = { Text(stringResource(R.string.editor_stuck)) },
+            text = { Text(stringResource(R.string.editor_stuck_explain)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        stuck = false
+                        leave()
+                    },
+                ) { Text(stringResource(R.string.editor_retry)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        val copied = try {
+                            clipboard.setText(AnnotatedString(session.field.text))
+                            true
+                        } catch (_: RuntimeException) {
+                            // Más de lo que Android deja pasar entre apps.
+                            false
+                        }
+                        stuck = false
+                        scope.launch { snackbar.showSnackbar(context.getString(if (copied) R.string.editor_copied else R.string.editor_copy_failed)) }
+                    },
+                ) { Text(stringResource(R.string.editor_copy_all)) }
+            },
+        )
+    }
     fun save() {
         scope.launch {
             val result = session.save()
@@ -128,7 +166,7 @@ fun EditorScreen(
             if (result is EditorResult.Saved && result.joined == null) {
                 snackbar.showSnackbar(context.getString(R.string.editor_saved), duration = SnackbarDuration.Short)
             } else {
-                tell(result)
+                Editing.tell(session.note, result)
             }
         }
     }
@@ -144,8 +182,12 @@ fun EditorScreen(
                     onClick = {
                         discarding = false
                         scope.launch {
-                            session.discard()
-                            onClose()
+                            try {
+                                session.discard()
+                                onClose()
+                            } catch (_: IOException) {
+                                snackbar.showSnackbar(context.getString(R.string.editor_discard_failed), duration = SnackbarDuration.Long)
+                            }
                         }
                     },
                 ) { Text(stringResource(R.string.editor_discard_confirm)) }
@@ -203,6 +245,44 @@ fun EditorScreen(
     }
 }
 
+/**
+ * Cómo salió lo que se guardó, en la pantalla que esté a la vista: puede ser
+ * de una nota que ya se cerró. Una mezcla se puede separar desde aquí;
+ * [onOpen] vuelve a esa nota.
+ */
+@Composable
+fun EditorNotices(tree: Uri, snackbar: SnackbarHostState, onChanged: () -> Unit, onOpen: (id: String) -> Unit) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val changed by rememberUpdatedState(onChanged)
+    val open by rememberUpdatedState(onOpen)
+    LaunchedEffect(tree, snackbar, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            Editing.notices.collect { all ->
+                // Los de otra carpeta esperan a que se vuelva a ella.
+                val notice = all.firstOrNull { Appending.id(tree, it.note) != null } ?: return@collect
+                val joined = (notice.result as? EditorResult.Saved)?.joined
+                val message = message(context, notice.result).orEmpty()
+                val answer = snackbar.showSnackbar(
+                    if (notice.name.isNullOrEmpty()) message else context.getString(R.string.editor_about, notice.name, message),
+                    actionLabel = if (joined != null) context.getString(R.string.editor_unjoin) else null,
+                    duration = SnackbarDuration.Long,
+                )
+                // Hasta aquí: si se salió de la app con el aviso puesto, sale otra vez al volver.
+                Editing.told(notice)
+                if (joined == null || answer != SnackbarResult.ActionPerformed) return@collect
+                val undone = Editing.separate(context, joined)
+                changed()
+                if (undone) {
+                    Editing.wanted.value = notice.note
+                    Appending.id(tree, notice.note)?.let(open)
+                }
+                snackbar.showSnackbar(context.getString(if (undone) R.string.editor_undone else R.string.editor_undo_failed), duration = SnackbarDuration.Long)
+            }
+        }
+    }
+}
+
 /** Lo que hay que saber de cómo se guardó; `null` si salió bien y nada más. */
 private fun message(context: Context, result: EditorResult?): String? = when (result) {
     null -> null
@@ -210,7 +290,7 @@ private fun message(context: Context, result: EditorResult?): String? = when (re
     is EditorResult.Conflict -> context.getString(R.string.editor_conflict)
     EditorResult.Gone -> context.getString(R.string.editor_gone)
     is EditorResult.NotEditable -> notEditable(context, result.reason)
-    is EditorResult.NotSaved -> result.cause?.let { context.getString(R.string.editor_failed_because, it) } ?: context.getString(R.string.editor_failed)
+    is EditorResult.NotSaved -> if (!result.kept) context.getString(R.string.editor_only_here) else result.cause?.let { context.getString(R.string.editor_failed_because, it) } ?: context.getString(R.string.editor_failed)
 }
 
 fun notEditable(context: Context, reason: EditResult.Reason): String =

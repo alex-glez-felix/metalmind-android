@@ -88,10 +88,10 @@ private fun SearchScreen(tree: Uri, onClose: () -> Unit) {
             )
             VerticalDivider()
             Box(Modifier.weight(1f)) {
-                if (state.openNote != null) OpenNote(state, pins) else NoNoteOpen()
+                if (state.openNote != null) OpenNote(state, tree, pins) else NoNoteOpen()
             }
         }
-        state.openNote != null -> OpenNote(state, pins, root)
+        state.openNote != null -> OpenNote(state, tree, pins, root)
         else -> SearchPane(state, twoPanes = false, navigationIcon = close, autoFocus = true, modifier = root)
     }
 }

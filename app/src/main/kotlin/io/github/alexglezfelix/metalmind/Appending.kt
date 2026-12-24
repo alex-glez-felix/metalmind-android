@@ -63,7 +63,9 @@ import io.github.alexglezfelix.metalmind.core.Interrupted
 import io.github.alexglezfelix.metalmind.core.NoteAppender
 import io.github.alexglezfelix.metalmind.core.NoteWriter
 import io.github.alexglezfelix.metalmind.core.VaultIndex
+import io.github.alexglezfelix.metalmind.core.change
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.NonCancellable
@@ -79,7 +81,11 @@ object Appending {
 
     @Synchronized
     fun get(context: Context): NoteAppender = instance ?: run {
-        NoteAppender(writer(context), drafts(context)).also { instance = it }
+        val writer = writer(context)
+        NoteAppender(writer, drafts(context)).also {
+            instance = it
+            Editing.create(context, writer, it)
+        }
     }
 
     /** El único que escribe en notas que ya existen: también lo usa el editor ([Editing]). */
@@ -90,7 +96,11 @@ object Appending {
         NoteWriter(SafNoteFiles(app.contentResolver), FileEditJournal(File(app.filesDir, "ediciones"))).also { writer = it }
     }
 
-    fun drafts(context: Context): AppendDrafts = Drafts(context.applicationContext)
+    private var shared: AppendDrafts? = null
+
+    /** Los mismos para todas las pantallas: así ninguna escribe encima de otra. */
+    @Synchronized
+    fun drafts(context: Context): AppendDrafts = shared ?: Drafts(context.applicationContext).also { shared = it }
 
     fun uri(tree: Uri, id: String): String = DocumentsContract.buildDocumentUriUsingTree(tree, id).toString()
 
@@ -117,10 +127,16 @@ object Appending {
     }
 }
 
-/** Lo que se está escribiendo para agregar a una nota. */
+/**
+ * Lo que se está escribiendo para agregar a una nota. Puede haber otra pantalla
+ * con la misma: solo se guarda lo que se escribió en esta.
+ */
 @Stable
 class AppendState(val note: String, private val drafts: AppendDrafts) {
-    var field by mutableStateOf(drafts.load(note).let { TextFieldValue(it, TextRange(it.length)) })
+    /** Lo que decía el borrador la última vez que esta pantalla lo leyó o lo escribió. */
+    private var seen = drafts.load(note)
+
+    var field by mutableStateOf(TextFieldValue(seen, TextRange(seen.length)))
 
     /** Con algo a medias, abierto desde el principio: que se vea que falta guardarlo. */
     var open by mutableStateOf(field.text.isNotBlank())
@@ -131,13 +147,36 @@ class AppendState(val note: String, private val drafts: AppendDrafts) {
 
     fun keep() {
         // Mientras se guarda, el borrador es de quien guarda.
-        if (!saving) drafts.save(note, if (field.text.isBlank()) "" else field.text)
+        if (saving) return
+        val text = if (field.text.isBlank()) "" else field.text
+        // Sin escribir nada aquí, no hay nada que guardar.
+        if (text == seen) return
+        seen = drafts.change(note, seen, text)
+        if (seen != text) show(seen)
+    }
+
+    /** Al volver a esta pantalla: si aquí no se escribió nada, lo que diga el borrador ahora. */
+    fun refresh() {
+        if (!saving && (if (field.text.isBlank()) "" else field.text) == seen) reload()
     }
 
     /** Lo que diga el borrador: al fallar puede tener también algo de antes. */
     fun reload() {
-        val text = drafts.load(note)
-        if (text != field.text) field = TextFieldValue(text, TextRange(text.length))
+        seen = drafts.load(note)
+        if (seen != field.text) show(seen)
+    }
+
+    /** Lo de [text] ya está en la nota; queda lo que se haya escrito mientras se guardaba. */
+    fun added(text: String) {
+        val rest = if (field.text.startsWith(text)) field.text.substring(text.length).trimStart('\n') else field.text
+        seen = drafts.load(note)
+        // Algo que dejó otra pantalla no se pierde de vista.
+        show(listOf(seen.trimEnd('\n'), rest).filter { it.isNotBlank() }.joinToString("\n"))
+    }
+
+    private fun show(text: String) {
+        field = TextFieldValue(text, TextRange(text.length))
+        open = text.isNotBlank()
     }
 }
 
@@ -159,6 +198,7 @@ fun rememberAppendState(uri: String?): AppendState? {
     val context = LocalContext.current
     if (uri == null) return null
     val state = remember(uri) { AppendState(uri, Appending.drafts(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { state.refresh() }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { state.keep() }
     LaunchedEffect(state) { snapshotFlow { state.field.text }.debounce(DRAFT_MS).collect { state.keep() } }
     DisposableEffect(state) { onDispose { state.keep() } }
@@ -198,17 +238,17 @@ fun AppendBar(state: AppendState, noteText: String, index: VaultIndex, onDone: (
     val notText = stringResource(R.string.append_not_text)
 
     fun save() {
+        if (state.saving) return
+        // Si otra pantalla ya lo agregó, aquí queda solo lo que falta.
+        state.keep()
         val text = state.field.text
-        if (state.saving || text.isBlank()) return
+        if (text.isBlank()) return
         state.saving = true
         scope.launch {
             // Aunque se salga de la nota, lo empezado termina.
-            val result = withContext(NonCancellable + Dispatchers.IO) { Appending.get(context).append(state.note, text) }
+            val result = withContext(NonCancellable + Editing.disk) { Appending.get(context).append(state.note, text) }
             if (result == AppendResult.Saved) {
-                // Lo escrito mientras se guardaba sigue ahí, sin lo que ya está en la nota.
-                val rest = if (state.field.text.startsWith(text)) state.field.text.substring(text.length).trimStart('\n') else state.field.text
-                state.field = TextFieldValue(rest, TextRange(rest.length))
-                state.open = rest.isNotBlank()
+                state.added(text)
             } else if (state.field.text == text) {
                 state.reload()
             }
@@ -285,13 +325,17 @@ fun InterruptedAppends(tree: Uri, allowed: Boolean, onChanged: () -> Unit, onOpe
     var left by remember(tree) { mutableStateOf(emptyList<Interrupted>()) }
     LaunchedEffect(tree, allowed) {
         if (allowed) Editing.recover(context, tree) else Editing.lookAgain(context)
-        left = if (!allowed) emptyList() else withContext(Dispatchers.IO) { Appending.get(context).interrupted { Appending.id(tree, it) != null } }
+        left = if (!allowed) emptyList() else withContext(Editing.disk) { Appending.get(context).interrupted { Appending.id(tree, it) != null } }
         if (allowed) onChanged()
     }
     val lost = left.firstOrNull() ?: return
     fun done(then: () -> Unit = {}, action: NoteAppender.() -> Unit) {
         scope.launch {
-            withContext(NonCancellable + Dispatchers.IO) { Appending.get(context).action() }
+            try {
+                withContext(NonCancellable + Editing.disk) { Appending.get(context).action() }
+            } catch (_: IOException) {
+                // La nota no se pudo devolver a como estaba: sigue anotado, y se pregunta otra vez al abrir la app.
+            }
             left = left - lost
             then()
         }
