@@ -77,7 +77,7 @@ data class Interrupted(val note: String, val text: String, val state: State) {
  */
 class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDrafts) {
     init {
-        writer.own { edit -> drafts.added(edit.note, edit.text) }
+        writer.own { edit -> if (edit.kind == PendingEdit.Kind.Append) drafts.added(edit.note, edit.text) }
     }
 
     @Synchronized
@@ -86,7 +86,7 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
         synchronized(drafts) { if (drafts.load(note).let { it.isBlank() || it == text }) drafts.save(note, text) }
         try {
             // Lo de una vez anterior que falló: pudo haber quedado en la nota.
-            writer.unresolved().firstOrNull { it.note == note }?.let { before ->
+            pending(note)?.let { before ->
                 // Ya se dijo que no se agregó, y se siguió escribiendo: la nota vuelve a como estaba y va todo de una vez.
                 if (before.text != text && text.startsWith(before.text) && writer.discard(before)) return@let
                 when (recover(before)) {
@@ -108,7 +108,8 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
                 SaveResult.Changed -> AppendResult.NotSaved(null).also { keep(note, text) }
                 SaveResult.Gone -> AppendResult.Gone.also { keep(note, text) }
                 is SaveResult.NotEditable -> AppendResult.NotEditable(result.reason).also { keep(note, text) }
-                is SaveResult.Unresolved -> AppendResult.Check.also { keep(note, text) }
+                // Queda algo del editor sin resolver en esta nota.
+                is SaveResult.Unresolved, is SaveResult.Conflict -> AppendResult.Check.also { keep(note, text) }
                 is SaveResult.Unfinished -> finish(result.edit, result.cause)
             }
         } catch (e: IOException) {
@@ -141,7 +142,7 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
      * notas de [inVault]: a las de otra carpeta no hay acceso.
      */
     @Synchronized
-    fun interrupted(inVault: (String) -> Boolean): List<Interrupted> = writer.unresolved().filter { inVault(it.note) }.mapNotNull { edit ->
+    fun interrupted(inVault: (String) -> Boolean): List<Interrupted> = writer.unresolved().filter { it.kind == PendingEdit.Kind.Append && inVault(it.note) }.mapNotNull { edit ->
         val state = try {
             when (recover(edit)) {
                 Recovery.Saved -> return@mapNotNull null
@@ -158,7 +159,7 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
     /** Lo deja como borrador de su nota, para verlo y decidir ahí. */
     @Synchronized
     fun release(interrupted: Interrupted) {
-        writer.unresolved().firstOrNull { it.note == interrupted.note }?.let(::release)
+        pending(interrupted.note)?.let(::release)
     }
 
     /** Deja [text] de borrador en [note], sin perder lo que ya hubiera. */
@@ -175,9 +176,18 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
     @Synchronized
     fun forget(interrupted: Interrupted) {
         // Primero la nota: si no se puede devolver a como estaba, no se olvida nada.
-        writer.unresolved().firstOrNull { it.note == interrupted.note }?.let { if (!writer.discard(it)) writer.forget(it) }
+        pending(interrupted.note)?.let { if (!writer.discard(it)) writer.forget(it) }
         drafts.added(interrupted.note, interrupted.text)
     }
+
+    /** Antes de que el editor escriba en [note]: lo que se estaba agregando queda en ella o de borrador. */
+    @Synchronized
+    fun settle(note: String) {
+        val edit = pending(note) ?: return
+        if (recover(edit) != Recovery.Saved) release(edit)
+    }
+
+    private fun pending(note: String) = writer.unresolved().firstOrNull { it.note == note && it.kind == PendingEdit.Kind.Append }
 
     private fun recover(edit: PendingEdit): Recovery = writer.recover(edit) { drafts.added(edit.note, edit.text) }
 

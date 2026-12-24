@@ -37,7 +37,20 @@ class PendingEdit(
     val text: String,
     val before: ByteArray,
     val after: ByteArray,
-)
+    val kind: Kind = Kind.Append,
+) {
+    /** Quién la empezó, que es quien sabe qué hacer si no terminó. El orden se guarda en [FileEditJournal]. */
+    enum class Kind {
+        /** [NoteAppender]: [text] es lo que se agregaba. */
+        Append,
+
+        /** El editor: [text] es la nota entera. */
+        Rewrite,
+
+        /** El editor, al deshacer una mezcla. */
+        Restore,
+    }
+}
 
 /** Dónde se anotan las ediciones empezadas; una por nota. */
 interface EditJournal {
@@ -61,6 +74,9 @@ sealed interface SaveResult {
     data object Gone : SaveResult
 
     data class NotEditable(val reason: EditResult.Reason) : SaveResult
+
+    /** Los dos lados cambiaron lo mismo; no se tocó. Ver [EditResult.Conflict]. */
+    class Conflict(val merged: MergedNote, val theirs: ByteArray) : SaveResult
 
     /** Hay una edición anterior de esta nota sin resolver; no se tocó. */
     class Unresolved(val edit: PendingEdit) : SaveResult
@@ -106,7 +122,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
      * @throws IOException si no se pudo ni empezar; la nota no se tocó.
      */
     @Synchronized
-    fun save(note: String, edit: NoteEdit, onSaved: () -> Unit = {}): SaveResult {
+    fun save(note: String, edit: NoteEdit, onSaved: (PendingEdit) -> Unit = {}): SaveResult {
         pending(note)?.let { if (recover(it) != Recovery.Saved) return SaveResult.Unresolved(it) }
         // Agregar vale en cualquier versión: si cambió justo ahora, se intenta sobre la nueva.
         repeat(ATTEMPTS) {
@@ -116,8 +132,9 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
                 EditResult.Same -> return SaveResult.Same
                 EditResult.Changed -> return SaveResult.Changed
                 is EditResult.NotEditable -> return SaveResult.NotEditable(result.reason)
+                is EditResult.Conflict -> return SaveResult.Conflict(result.merged, result.theirs)
             }
-            val pending = PendingEdit(note, edit.text, before, after)
+            val pending = PendingEdit(note, edit.text, before, after, edit.kind)
             journal.put(pending)
             done -= note
             started[note] = pending
@@ -125,7 +142,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
                 when (overwrite(note, before, after)) {
                     Overwrite.Written -> {
                         if (files.read(note)?.contentEquals(after) != true) return SaveResult.Unfinished(pending, null)
-                        onSaved()
+                        onSaved(pending)
                         finish(pending)
                         return SaveResult.Saved
                     }
@@ -142,6 +159,9 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
         }
         return SaveResult.Changed
     }
+
+    /** La nota como está ahora; `null` si ya no está. */
+    fun read(note: String): ByteArray? = files.read(note)
 
     /** Las ediciones que no se sabe si terminaron. */
     @Synchronized
@@ -257,7 +277,7 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
         if (!isPartial(now, edit.before, edit.after)) return false
         val here = started[edit.note]
         val mine = here != null && here.before.contentEquals(edit.before) && here.after.contentEquals(edit.after)
-        return mine || grows(now, edit) || !isWhole(now, edit.before, edit.after)
+        return mine || edit.kind == PendingEdit.Kind.Append && grows(now, edit) || !isWhole(now, edit.before, edit.after)
     }
 
     /** Lo de antes, y detrás el principio de lo agregado. */
@@ -369,10 +389,20 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
             return size
         }
 
+        private val NoteEdit.kind: PendingEdit.Kind
+            get() = when (this) {
+                is Rewrite -> PendingEdit.Kind.Rewrite
+                is NoteEdit.Restore -> PendingEdit.Kind.Restore
+                is NoteEdit.Append, is NoteEdit.ReplaceLine -> PendingEdit.Kind.Append
+            }
+
         private val NoteEdit.text: String
             get() = when (this) {
                 is NoteEdit.Append -> text
                 is NoteEdit.ReplaceLine -> new
+                is Rewrite -> text
+                // Lo escrito está en su borrador.
+                is NoteEdit.Restore -> ""
             }
     }
 }

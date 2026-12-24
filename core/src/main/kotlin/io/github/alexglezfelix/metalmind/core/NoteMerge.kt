@@ -40,15 +40,31 @@ class MergedNote internal constructor(private val bom: Boolean, private val part
     /** La nota, con lo que se eligió para cada uno de [conflicts]. */
     fun bytes(choices: List<MergeChoice> = emptyList()): ByteArray {
         require(choices.size == conflicts.size) { "${conflicts.size} choques y ${choices.size} respuestas" }
+        return lines(choices).bytes()
+    }
+
+    internal fun lines(choices: List<MergeChoice>): NoteLines {
         val left = choices.iterator()
+        return build { conflict ->
+            when (left.next()) {
+                MergeChoice.Mine -> listOf(conflict.mine)
+                MergeChoice.Theirs -> listOf(conflict.theirs)
+                MergeChoice.Both -> conflict.both()
+            }
+        }
+    }
+
+    /** Lo de fuera como está, más los renglones que solo están en lo mío: para poner encima lo que se escribió después. */
+    internal fun replayed(): NoteLines = build { conflict ->
+        val old = conflict.base.toMutableList()
+        listOf(conflict.theirs, Part.typed(conflict.mine.texts.filterNot(old::remove)))
+    }
+
+    private fun build(choose: (Part.Conflict) -> List<Part.Lines>): NoteLines {
         val chosen = parts.flatMap { part ->
             when (part) {
                 is Part.Lines -> listOf(part)
-                is Part.Conflict -> when (left.next()) {
-                    MergeChoice.Mine -> listOf(part.mine)
-                    MergeChoice.Theirs -> listOf(part.theirs)
-                    MergeChoice.Both -> part.both()
-                }
+                is Part.Conflict -> choose(part)
             }
         }
         val texts = chosen.flatMap { it.texts }
@@ -65,16 +81,17 @@ class MergedNote internal constructor(private val bom: Boolean, private val part
             near = lines[i]?.end?.ifEmpty { null } ?: near
             if (ends[i] == null) ends[i] = near ?: "\n"
         }
-        return NoteLines(bom, texts.mapIndexed { i, text -> NoteLine(text, if (i == texts.lastIndex) "" else ends[i]!!) }).bytes()
+        return NoteLines(bom, texts.mapIndexed { i, text -> NoteLine(text, if (i == texts.lastIndex) "" else ends[i]!!) })
     }
 }
 
 object NoteMerge {
     /**
      * Junta [mine], el texto escrito a partir de [base], con [theirs], la nota
-     * de ahora. Lo que no cambió [mine] sale de los bytes de [theirs].
+     * de ahora. Lo que no cambió [mine] sale de los bytes de [theirs]. Con [ask],
+     * nada se junta solo: cada cambio de cualquiera de los dos es un choque.
      */
-    fun merge(base: NoteLines, mine: String, theirs: NoteLines): MergedNote {
+    fun merge(base: NoteLines, mine: String, theirs: NoteLines, ask: Boolean = false): MergedNote {
         val old = base.lines.map { it.text }
         // Lo pegado puede traer saltos de Windows: aquí el salto lo pone la nota.
         val known = old.filterTo(HashSet()) { it.endsWith('\r') }
@@ -101,11 +118,10 @@ object NoteMerge {
             val typed = typed(mineAt, mineEnd)
             val arrived = lines(theirsAt, theirsEnd)
             when {
-                group.mine.isEmpty() -> parts += arrived
-                group.theirs.isEmpty() || typed.texts == arrived.texts -> {
-                    // Lo que también está en la nota, con su salto.
-                    parts += if (typed.texts == arrived.texts) arrived else typed
-                }
+                // Igual en los dos: el de la nota, con su salto.
+                group.mine.isEmpty() && !ask || typed.texts == arrived.texts -> parts += arrived
+                ask -> parts += MergedNote.Part.Conflict(old.subList(group.start, group.end), typed, arrived, group.frontmatter)
+                group.theirs.isEmpty() -> parts += typed
                 bothAppend(group, old) -> {
                     // Lo de fuera y después lo de aquí, como agregar al final. Si
                     // empiezan igual, eso va una vez: puede ser lo mío, que ya llegó.

@@ -33,6 +33,19 @@ sealed interface NoteEdit {
             require('\n' !in new && '\r' !in new) { "un renglón no lleva saltos de línea" }
         }
     }
+
+    /** Que la nota vuelva a ser [note], si todavía es [seen]. */
+    class Restore(val seen: NoteVersion, val note: ByteArray) : NoteEdit
+}
+
+/**
+ * Lo escrito en el editor, [text], a partir de [base], los bytes que se
+ * abrieron. Se junta con la nota como esté ([NoteMerge]). [answers] son las
+ * respuestas a los choques, y solo valen en la nota que se vio al darlas.
+ * Con [ask], pregunta por cada cambio en vez de juntar.
+ */
+class Rewrite(val base: ByteArray, val text: String, val answers: Answers? = null, val ask: Boolean = false) : NoteEdit {
+    class Answers(val seen: NoteVersion, val choices: List<MergeChoice>)
 }
 
 sealed interface EditResult {
@@ -44,6 +57,9 @@ sealed interface EditResult {
 
     /** La nota ya no es la que se vio. */
     data object Changed : EditResult
+
+    /** Los dos lados cambiaron lo mismo de otra manera; [theirs] es la nota que se comparó. */
+    class Conflict(val merged: MergedNote, val theirs: ByteArray) : EditResult
 
     data class NotEditable(val reason: Reason) : EditResult
 
@@ -75,6 +91,13 @@ object NoteEditor {
                 if (NoteVersion.of(note) != edit.seen) return EditResult.Changed
                 replaceLine(note, edit.line, edit.new)
             }
+            is NoteEdit.Restore -> if (NoteVersion.of(note) == edit.seen) edit.note else return EditResult.Changed
+            is Rewrite -> {
+                val merged = merge(note, edit) ?: return EditResult.NotEditable(EditResult.Reason.NotText)
+                val answers = edit.answers?.takeIf { it.seen == NoteVersion.of(note) && it.choices.size == merged.conflicts.size }
+                if (merged.conflicts.isNotEmpty() && answers == null) return EditResult.Conflict(merged, note)
+                merged.bytes(answers?.choices.orEmpty())
+            }
         }
         return when {
             edited.size > MAX_NOTE_BYTES -> EditResult.NotEditable(EditResult.Reason.TooBig)
@@ -91,6 +114,11 @@ object NoteEditor {
         if (note.size > MAX_NOTE_BYTES) return null
         if (decode(note) == null) return null
         return lineRanges(note).map { String(note, it.first, it.last + 1 - it.first, Charsets.UTF_8) }
+    }
+
+    private fun merge(note: ByteArray, edit: Rewrite): MergedNote? {
+        val base = NoteLines.of(edit.base) ?: return null
+        return NoteMerge.merge(base, edit.text, NoteLines.of(note) ?: return null, edit.ask)
     }
 
     private fun append(note: ByteArray, text: String): ByteArray {
