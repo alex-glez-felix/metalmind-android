@@ -78,6 +78,9 @@ class Look(
     val tagMark: Color = Color.Unspecified,
     /** De `h1` a `h6`, en veces el texto; `null` con los tamaños de Material. */
     val headings: List<ThemeHeading>? = null,
+    /** El texto de las notas, en veces el de la app, y su interlineado; `null`, el de Material. */
+    val textSize: Float = 1f,
+    val lineHeight: Float? = null,
     /** Las fórmulas, en veces el texto que las rodea. Las letras de KaTeX son más chicas que las de Android. */
     val mathScale: Float = 1.12f,
 ) {
@@ -202,6 +205,8 @@ class Look(
                 selection = raw("ui.selection"),
                 tagMark = text("syntax.tag", listOf(background, panel, selected)),
                 headings = theme.headings,
+                textSize = theme.textSize,
+                lineHeight = theme.lineHeight,
                 mathScale = theme.mathSize,
             )
         }

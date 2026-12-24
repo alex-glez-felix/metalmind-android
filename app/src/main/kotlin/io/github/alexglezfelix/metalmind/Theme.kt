@@ -5,6 +5,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -17,17 +18,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 
-/** Los colores de toda la app: los del teléfono, o los del tema elegido en Ajustes. */
+/** Los colores y las letras de toda la app, según Ajustes y el archivo del vault (ver [Appearance]). */
 @Composable
 fun MetalmindTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val appearance = remember { Appearance.of(context) }
     val state by appearance.state.collectAsState()
-    // Al volver a la app, un tema editado en la laptop se ve sin hacer nada.
+    // Al volver a la app, lo editado en la laptop se ve sin hacer nada.
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
     LaunchedEffect(resumes) { if (resumes > 0) appearance.refresh() }
@@ -45,9 +47,21 @@ fun MetalmindTheme(content: @Composable () -> Unit) {
         bars.isAppearanceLightStatusBars = !look.dark
         bars.isAppearanceLightNavigationBars = !look.dark
     }
-    MaterialTheme(colorScheme = look.scheme) {
+    val letters = (state.fontSize.value ?: Appearance.FONT_SIZE) / Appearance.FONT_SIZE
+    val typography = remember(letters) { Typography().times(letters) }
+    val reading = Reading(
+        size = look.textSize,
+        lineHeight = state.lineHeight.value ?: look.lineHeight,
+        padding = (state.padding.value ?: Appearance.PADDING).dp,
+    )
+    MaterialTheme(colorScheme = look.scheme, typography = typography) {
         val selection = look.selection?.let { TextSelectionColors(handleColor = look.scheme.primary, backgroundColor = it) }
             ?: LocalTextSelectionColors.current
-        CompositionLocalProvider(LocalLook provides look, LocalTextSelectionColors provides selection, content = content)
+        CompositionLocalProvider(
+            LocalLook provides look,
+            LocalReading provides reading,
+            LocalTextSelectionColors provides selection,
+            content = content,
+        )
     }
 }

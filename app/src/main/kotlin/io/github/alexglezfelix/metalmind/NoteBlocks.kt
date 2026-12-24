@@ -82,7 +82,7 @@ fun NoteBlock(pieces: List<NotePiece>, index: Int, text: NoteTextStyle, images: 
     val bottom = if (quotes.drop(closed).any { it.callout != null }) CALLOUT_EDGE else 0.dp
     val end = if (quotes.any { it.callout != null }) CALLOUT_EDGE else 0.dp
     // Dentro de una lista, alineado con el texto del elemento.
-    val body = MaterialTheme.typography.bodyLarge
+    val body = LocalReading.current.of(MaterialTheme.typography.bodyLarge)
     val indent = with(LocalDensity.current) { (body.fontSize * listIndentEm(block.frame.level + 1)).toDp() }
     Column(Modifier.fillMaxWidth()) {
         val gap = if (before == null) 0.dp else gap(before, piece)
@@ -134,15 +134,16 @@ private fun CalloutTitle(block: Block.CalloutTitle, body: TextStyle, text: NoteT
 @Composable
 private fun headingStyle(level: Int): TextStyle {
     val type = MaterialTheme.typography
+    val body = LocalReading.current.of(type.bodyLarge)
     LocalLook.current.headings?.get(level - 1)?.let { (size, weight) ->
-        val fontSize = type.bodyLarge.fontSize * size
-        return type.bodyLarge.copy(fontSize = fontSize, lineHeight = fontSize * HEADING_LINE, letterSpacing = 0.sp, fontWeight = FontWeight(weight))
+        val fontSize = body.fontSize * size
+        return body.copy(fontSize = fontSize, lineHeight = fontSize * HEADING_LINE, letterSpacing = 0.sp, fontWeight = FontWeight(weight))
     }
     val style = when (level) {
         1 -> type.headlineSmall
         2 -> type.titleLarge
         3 -> type.titleMedium.copy(fontSize = type.bodyLarge.fontSize * 1.12f)
-        else -> type.bodyLarge
+        else -> body
     }
     return style.copy(fontWeight = FontWeight.Bold)
 }
@@ -203,7 +204,7 @@ private fun CodeBlock(piece: NotePiece, text: NoteTextStyle) {
 }
 
 @Composable
-private fun monospace() = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+private fun monospace() = LocalReading.current.of(MaterialTheme.typography.bodyMedium).copy(fontFamily = FontFamily.Monospace)
 
 /** Cuánto se separa [piece] de [before]. Las líneas en blanco de la nota junto a un bloque no se ven: esto las reemplaza. */
 private fun gap(before: Block, piece: NotePiece): Dp {
