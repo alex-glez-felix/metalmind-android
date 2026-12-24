@@ -2,10 +2,13 @@ package io.github.alexglezfelix.metalmind
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import io.github.alexglezfelix.metalmind.core.VoiceRecorder
 import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
@@ -17,7 +20,16 @@ object M4aEncoder {
     private const val BIT_RATE = 32_000
     private const val TIMEOUT_US = 10_000L
 
+    /** Las muestras de cada trama de AAC-LC. */
+    private const val FRAME = 1024
+
+    /** Codifica [samples] en [out]. Si el archivo no quedó entero (disco lleno), lanza una excepción. */
     fun encode(samples: ShortArray, out: File) {
+        write(samples, out)
+        check(samples, out)
+    }
+
+    private fun write(samples: ShortArray, out: File) {
         val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 1).apply {
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
@@ -65,11 +77,35 @@ object M4aEncoder {
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
                 }
             }
+            // Aquí se escribe el índice: si falla, el archivo no se puede abrir.
+            muxer.stop()
         } finally {
             runCatching { codec.stop() }
             codec.release()
-            if (track >= 0) runCatching { muxer.stop() }
-            muxer.release()
+            runCatching { muxer.release() }
+        }
+    }
+
+    /**
+     * Lee [out] entero. El muxer escribe desde otro hilo y no siempre avisa si
+     * el disco se llena, y de este archivo depende borrar lo grabado.
+     */
+    private fun check(samples: ShortArray, out: File) {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(out.path)
+            if (extractor.trackCount != 1) throw IOException("el audio no quedó entero")
+            extractor.selectTrack(0)
+            val buffer = ByteBuffer.allocate(64 * 1024)
+            var frames = 0L
+            while (extractor.readSampleData(buffer, 0) > 0) {
+                frames++
+                extractor.advance()
+            }
+            // Medio segundo de margen: hay códecs que no rellenan el final.
+            if (frames == 0L || frames * FRAME < samples.size - RATE / 2) throw IOException("el audio no quedó entero")
+        } finally {
+            extractor.release()
         }
     }
 }

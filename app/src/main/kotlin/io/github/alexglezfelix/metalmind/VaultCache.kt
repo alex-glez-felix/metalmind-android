@@ -5,6 +5,9 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import io.github.alexglezfelix.metalmind.core.NoteFile
+import io.github.alexglezfelix.metalmind.core.NoteTemplate
+import io.github.alexglezfelix.metalmind.core.TagScanner
+import io.github.alexglezfelix.metalmind.core.VaultFiles
 import io.github.alexglezfelix.metalmind.core.VaultIndex
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -32,11 +35,15 @@ class VaultCache(context: Context, private val tree: Uri) {
         }
     }
 
+    /** El índice al día y las imágenes que hay en el vault. */
+    class Refreshed(val index: VaultIndex, val images: VaultFiles)
+
     /** [index] al día con el vault, y guardado si cambió. */
-    fun refresh(index: VaultIndex): VaultIndex {
-        val next = index.refresh(listNotes(), ::read)
+    fun refresh(index: VaultIndex): Refreshed {
+        val images = mutableListOf<NoteFile>()
+        val next = index.refresh(listNotes(images), tagsFolder(), ::read)
         if (next !== index) save(next)
-        return next
+        return Refreshed(next, VaultFiles(images))
     }
 
     private fun save(index: VaultIndex) {
@@ -50,8 +57,11 @@ class VaultCache(context: Context, private val tree: Uri) {
         }
     }
 
-    /** Los `.md` de la carpeta y sus subcarpetas, sin las ocultas (`.git`, `.stversions`, …). */
-    private fun listNotes(): List<NoteFile> {
+    /**
+     * Los `.md` de la carpeta y sus subcarpetas, sin las ocultas (`.git`,
+     * `.stversions`, …). De paso, las imágenes van a [images].
+     */
+    private fun listNotes(images: MutableList<NoteFile>): List<NoteFile> {
         val notes = mutableListOf<NoteFile>()
         // Cada carpeta pendiente con su ruta dentro de la elegida (`proyectos/`).
         val pending = ArrayDeque<Pair<String, String>>()
@@ -75,11 +85,27 @@ class VaultCache(context: Context, private val tree: Uri) {
                         c.getString(2) == Document.MIME_TYPE_DIR -> pending += id to "$prefix$name/"
                         name.endsWith(".md", ignoreCase = true) ->
                             notes += NoteFile(id, c.getLong(3), c.getLong(4), "$prefix$name")
+                        VaultFiles.isImage(name) ->
+                            images += NoteFile(id, c.getLong(3), c.getLong(4), "$prefix$name")
                     }
                 }
             }
         }
         return notes
+    }
+
+    /** `tags_folder` de `.metalmind/config.yaml`, si el vault la tiene y vale. */
+    private fun tagsFolder(): String {
+        fun child(folder: String, name: String): String? {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folder)
+            resolver.query(children, arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+                while (c.moveToNext()) if (c.getString(1) == name) return c.getString(0)
+            }
+            return null
+        }
+        val config = child(DocumentsContract.getTreeDocumentId(tree), ".metalmind")?.let { child(it, "config.yaml") }
+        val yaml = config?.let { read(NoteFile(it, 0, 0)) } ?: return VaultIndex.TAG_PAGES
+        return TagScanner.text(yaml, "tags_folder")?.let(NoteTemplate::folder) ?: VaultIndex.TAG_PAGES
     }
 
     private fun read(note: NoteFile): String? {

@@ -3,6 +3,7 @@ package io.github.alexglezfelix.metalmind
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.alexglezfelix.metalmind.core.AudioSink
 import io.github.alexglezfelix.metalmind.core.PcmSource
 import io.github.alexglezfelix.metalmind.core.VoiceRecorder
 import io.github.alexglezfelix.metalmind.core.VoiceSession
@@ -60,6 +61,15 @@ class WhisperDeviceTest {
         override fun release() {}
     }
 
+    /** Sin tocar el disco ni el vault: aquí solo importa whisper. */
+    private object NoSink : AudioSink, AudioSink.Recording {
+        override fun start() = this
+        override fun append(samples: ShortArray, count: Int) = true
+        override fun save(samples: ShortArray) = "prueba.m4a"
+        override fun discard() {}
+        override fun keep() = false
+    }
+
     @Test
     fun transcribeTreintaSegundosDeVozEnEspañol() = runBlocking {
         val dir = context.getExternalFilesDir(null)!!
@@ -74,8 +84,7 @@ class WhisperDeviceTest {
             scope = this,
             newRecorder = { VoiceRecorder(source).also { rec -> source.onEnd = rec::stop } },
             transcriber = WhisperTranscriber({ model }, context.applicationInfo.nativeLibraryDir, threads),
-            // Sin tocar el vault: aquí solo importa whisper.
-            sink = { "prueba.m4a" },
+            sink = NoSink,
         )
         val start = System.nanoTime()
         session.start()

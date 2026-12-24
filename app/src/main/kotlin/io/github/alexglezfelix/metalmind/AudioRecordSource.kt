@@ -15,7 +15,9 @@ class AudioRecordSource : PcmSource {
     init {
         val min = AudioRecord.getMinBufferSize(RATE, CHANNEL, ENCODING)
         if (min <= 0) throw IOException("el micrófono no graba a $RATE Hz")
-        record = newRecord(maxOf(min, RATE / 2 * 2))
+        // Dos segundos: entre lectura y lectura se escribe a disco, y si el
+        // disco se atora no se pierde nada de lo que se dice mientras.
+        record = newRecord(maxOf(min, RATE * 2 * 2))
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
             throw IOException("no se pudo abrir el micrófono")

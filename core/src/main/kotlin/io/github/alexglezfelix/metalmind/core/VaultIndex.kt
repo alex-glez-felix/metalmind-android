@@ -6,6 +6,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Un `.md` del vault tal como lo lista la carpeta, sin leerlo. [path] es la
@@ -29,6 +30,20 @@ data class IndexedNote(val id: String, val path: String, val modified: Long, val
     val title: String get() = NoteSearch.title(path)
 }
 
+/** Una nota como fila de una lista. El fragmento se calcula al pedirlo y una sola vez. */
+class NoteRow internal constructor(val id: String, val path: String, val modified: Long, excerpt: Lazy<String>) {
+    val title: String get() = NoteSearch.title(path)
+
+    /** La carpeta donde está, vacía en la raíz. */
+    val folder: String get() = path.substringBeforeLast('/', "")
+
+    /** El principio del texto (ver [NoteExcerpt]). */
+    val excerpt: String by excerpt
+}
+
+/** Inicio: las fijadas que siguen en el vault y las demás recientes. */
+class HomeNotes(val pinned: List<NoteRow>, val recent: List<NoteRow>)
+
 /**
  * Lo leído de cada nota del vault: su texto, para buscar y mostrarla, y sus
  * tags, para sugerirlos al escribir `#` y filtrar la búsqueda. Es inmutable:
@@ -37,7 +52,11 @@ data class IndexedNote(val id: String, val path: String, val modified: Long, val
  * primera pasada las lee todas. Se guarda con [write] en la caché de la app,
  * nunca en el vault.
  */
-class VaultIndex private constructor(private val files: Map<String, Entry>) {
+class VaultIndex private constructor(
+    private val files: Map<String, Entry>,
+    /** La carpeta de las páginas de tag (05-tags §7). */
+    val tagsFolder: String = TAG_PAGES,
+) {
     /** Lo de una nota: su texto y cuántas veces aparece cada forma escrita de tag (en NFC). */
     private class Entry(
         val modified: Long,
@@ -47,7 +66,54 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
         val forms: Map<String, Int>,
     ) {
         /** Lo que hace falta para buscar; se calcula una vez por nota, no en cada búsqueda. */
-        val searchable: NoteSearch.Searchable by lazy { NoteSearch.Searchable(path, text, forms.keys.mapTo(HashSet(), TagName::key)) }
+        val searchable: NoteSearch.Searchable by lazy { NoteSearch.Searchable(path, text, tagKeys) }
+
+        val tagKeys: Set<String> by lazy { forms.keys.mapTo(HashSet(), TagName::key) }
+
+        val excerpt: Lazy<String> = lazy { NoteExcerpt.of(text, NoteSearch.title(path)) }
+    }
+
+    /** El tag del que es página la nota de [path] (`tags/<nombre>.md`, sin subcarpetas), o `null`. */
+    private fun pageOf(path: String): String? {
+        if (path.substringBeforeLast('/', "") != tagsFolder) return null
+        return TagName.nfc(NoteSearch.title(path)).takeIf(TagName::isValid)
+    }
+
+    /** Sin tags, y sin ser la página de un tag: esas no son del buzón. */
+    private fun inInbox(entry: Entry) = entry.forms.isEmpty() && pageOf(entry.path) == null
+
+    /** La página de cada tag, por su clave. Con dos de la misma, vale la primera en orden de bytes. */
+    private val pages: Map<String, Entry> by lazy {
+        val found = LinkedHashMap<String, Entry>()
+        for (entry in files.values.sortedWith(compareBy(TagName.byteOrder) { it.path })) {
+            pageOf(entry.path)?.let { found.putIfAbsent(TagName.key(it), entry) }
+        }
+        found
+    }
+
+    /**
+     * De qué tag es otro nombre cada alias que aplica, por sus claves: no el que
+     * tiene página propia ni el que declaran varias (05-tags §7).
+     */
+    private val aliasOf: Map<String, String> by lazy {
+        val owners = HashMap<String, MutableSet<String>>()
+        for ((tag, page) in pages) {
+            for (alias in TagScanner.aliases(page.text)) {
+                val key = TagName.key(alias)
+                if (key !in pages) owners.getOrPut(key, ::HashSet) += tag
+            }
+        }
+        owners.filterValues { it.size == 1 }.mapValues { it.value.single() }
+    }
+
+    /**
+     * El tag que ya se llama [name], con otras mayúsculas o como alias suyo,
+     * escrito como se muestra; `null` si no hay ninguno.
+     */
+    fun knownTag(name: String): String? {
+        val key = TagName.key(name)
+        val tag = aliasOf[key] ?: key
+        return tags.firstOrNull { it.key == tag }?.name
     }
 
     private class Tag(val notes: Int, val name: String, val key: String)
@@ -81,7 +147,14 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
     private val tags: List<Tag> by lazy {
         val notes = HashMap<String, Int>()
         val forms = HashMap<String, HashMap<String, Int>>()
+        // Un tag con página existe aunque ninguna nota lo lleve, y el nombre de su
+        // página cuenta como una forma más. Lo que diga la página no suma.
+        for ((key, page) in pages) {
+            notes[key] = 0
+            forms.getOrPut(key, ::HashMap).merge(pageOf(page.path)!!, 1, Int::plus)
+        }
         for (entry in files.values) {
+            if (pageOf(entry.path) != null) continue
             val keys = HashSet<String>()
             for ((form, count) in entry.forms) {
                 val key = TagName.key(form)
@@ -112,6 +185,50 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
         val starts = tags.asSequence().filter { it.key.startsWith(key) }
         val contains = tags.asSequence().filter { !it.key.startsWith(key) && key in it.key }
         return (starts + contains).take(limit).map { TagSuggestion(it.name, it.notes) }.toList()
+    }
+
+    /** Todos los tags con su conteo, de más notas a menos. */
+    fun tags(): List<TagSuggestion> = tags.map { TagSuggestion(it.name, it.notes) }
+
+    /** El árbol de carpetas con notas. */
+    fun folders(): Folder = FolderTree.of(files.values.map { it.path })
+
+    val inboxCount: Int get() = files.values.count(::inInbox)
+
+    /** Todas las notas, de la más reciente a la más vieja; con la misma fecha, por ruta. */
+    private val newestFirst: List<Map.Entry<String, Entry>> by lazy {
+        files.entries.sortedWith(
+            compareByDescending<Map.Entry<String, Entry>> { it.value.modified }
+                .thenBy(TagName.byteOrder) { it.value.path },
+        )
+    }
+
+    private fun row(note: Map.Entry<String, Entry>) =
+        NoteRow(note.key, note.value.path, note.value.modified, note.value.excerpt)
+
+    /** Las notas de [source], la más reciente primero. */
+    fun notes(source: NoteSource): List<NoteRow> {
+        val matches: (Entry) -> Boolean = when (source) {
+            NoteSource.Inbox -> ::inInbox
+            is NoteSource.Tagged -> TagName.key(source.name).let { key -> { note -> key in note.tagKeys && pageOf(note.path) == null } }
+            is NoteSource.InFolder ->
+                if (source.path.isEmpty()) ({ true }) else ({ note -> note.path.startsWith("${source.path}/") })
+        }
+        return newestFirst.filter { matches(it.value) }.map(::row)
+    }
+
+    /**
+     * Las fijadas ([pins], rutas en el orden en que se muestran) y las [limit]
+     * más recientes de las demás, sin las páginas de tag: crear un tag no es
+     * escribir una nota. Una fijada que ya no está no sale.
+     */
+    fun home(pins: List<String>, limit: Int = 50): HomeNotes {
+        val wanted = pins.toSet()
+        val byPath = newestFirst.filter { it.value.path in wanted }.associateBy { it.value.path }
+        return HomeNotes(
+            pinned = pins.mapNotNull(byPath::get).map(::row),
+            recent = newestFirst.asSequence().filter { it.value.path !in wanted && pageOf(it.value.path) == null }.take(limit).map(::row).toList(),
+        )
     }
 
     /** Las notas como destino de link, de la más reciente a la más vieja. */
@@ -195,21 +312,70 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
      * corta, como Obsidian; entre las igual de cortas, la escrita igual, como
      * Metalmind.
      */
-    fun resolve(target: String): IndexedNote? {
+    fun resolve(target: String): IndexedNote? = resolveId(target)?.let(::note)
+
+    /** Una nota como la busca [resolve]: su ruta sin `.md`, tal cual y en [linkKey]. */
+    private class Destination(val id: String, val file: String, val path: String, val key: String) {
+        val depth = file.count { it == '/' }
+    }
+
+    /** Todas, por nombre: lo último de su ruta y de lo que dice el link es lo mismo. */
+    private val destinations: Map<String, List<Destination>> by lazy {
+        files.map { (id, entry) ->
+            val path = TagName.nfc(stripMd(entry.path))
+            Destination(id, entry.path, path, linkKey(path))
+        }.groupBy { it.key.substringAfterLast('/') }
+    }
+
+    private fun resolveId(target: String): String? {
         val written = TagName.nfc(target.substringBefore('#').substringBefore('^').trim().removeSuffix(".md"))
         val wanted = linkKey(written)
         if (wanted.isEmpty()) return null
-        return files.entries
-            .filter { (_, entry) ->
-                val path = linkKey(stripMd(entry.path))
-                path == wanted || path.endsWith("/$wanted")
-            }
+        return destinations[wanted.substringAfterLast('/')].orEmpty()
+            .filter { it.key == wanted || it.key.endsWith("/$wanted") }
             .minWithOrNull(
-                compareBy<Map.Entry<String, Entry>> { it.value.path.count { c -> c == '/' } }
-                    .thenBy { TagName.nfc(stripMd(it.value.path)).let { p -> p != written && !p.endsWith("/$written") } }
-                    .thenBy { it.value.path },
-            )
-            ?.let { (id, entry) -> IndexedNote(id, entry.path, entry.modified, entry.text) }
+                compareBy<Destination> { it.depth }
+                    .thenBy { it.path != written && !it.path.endsWith("/$written") }
+                    .thenBy { it.file },
+            )?.id
+    }
+
+    /** Los de cada nota que ya se pidieron: el índice no cambia, así que siguen valiendo. */
+    private val foundBacklinks = ConcurrentHashMap<String, List<Backlink>>()
+
+    /** [backlinks] si ya se buscaron, sin esperar. */
+    fun knownBacklinks(id: String): List<Backlink>? = foundBacklinks[id]
+
+    /**
+     * Las notas con algún link que lleva a la nota [id] según [resolve], la más
+     * reciente primero, y los renglones donde lo hacen. Cuentan los links que
+     * se tocan al leer: los de código, comentarios y frontmatter no, ni los de la
+     * nota a sí misma. Lee las notas que la nombran, así que va fuera del hilo
+     * principal; [check] corre entre una y otra para poder cancelar.
+     */
+    fun backlinks(id: String, check: () -> Unit = {}): List<Backlink> {
+        foundBacklinks[id]?.let { return it }
+        val note = files[id] ?: return emptyList()
+        val name = TagName.nfc(NoteSearch.title(note.path))
+        val leadsHere = HashMap<String, Boolean>()
+        val found = ArrayList<Backlink>()
+        for ((other, entry) in newestFirst) {
+            check()
+            if (other == id || !mayLink(entry.text, name)) continue
+            val lines = NoteMarkdown.parse(entry.text).lines().mapNotNull { line ->
+                val links = line.spans.filter { it is NoteLink && leadsHere.getOrPut(it.target) { resolveId(it.target) == id } }
+                if (links.isEmpty()) null else BacklinkLine.of(line.text, links.map { it.start until it.end })
+            }.toList()
+            if (lines.isNotEmpty()) found += Backlink(other, entry.path, lines)
+        }
+        foundBacklinks[id] = found
+        return found
+    }
+
+    /** Si vale la pena leer [text] buscando un link a [name]: lo nombra, o puede hacerlo con `%20`. */
+    private fun mayLink(text: String, name: String): Boolean {
+        val markdown = "](" in text
+        return ((markdown || "[[" in text) && text.contains(name, ignoreCase = true)) || (markdown && '%' in text)
     }
 
     private fun linkKey(s: String) = TagName.nfc(s).lowercase(Locale.ROOT)
@@ -221,8 +387,11 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
      * las nuevas o cambiadas se leen con [read] (`null` si no se pudo: se
      * vuelve a intentar la próxima vez) y las que ya no están se olvidan.
      */
-    fun refresh(listing: List<NoteFile>, read: (NoteFile) -> String?): VaultIndex {
-        var changed = listing.size != files.size
+    fun refresh(listing: List<NoteFile>, read: (NoteFile) -> String?): VaultIndex = refresh(listing, tagsFolder, read)
+
+    /** Lo mismo, con las páginas de tag en [tagsFolder]. */
+    fun refresh(listing: List<NoteFile>, tagsFolder: String, read: (NoteFile) -> String?): VaultIndex {
+        var changed = listing.size != files.size || tagsFolder != this.tagsFolder
         val next = HashMap<String, Entry>(listing.size)
         for (file in listing) {
             val old = files[file.id]
@@ -236,7 +405,7 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
             for (tag in TagScanner.tags(text)) forms.merge(tag, 1, Int::plus)
             next[file.id] = Entry(file.modified, file.size, file.path, text, forms)
         }
-        return if (changed) VaultIndex(next) else this
+        return if (changed) VaultIndex(next, tagsFolder) else this
     }
 
     fun write(output: OutputStream) {
@@ -267,6 +436,9 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
 
         /** Más que el límite de lo que se lee de una nota: un largo mayor es basura. */
         private const val MAX_TEXT_BYTES = 8 * 1024 * 1024
+
+        /** `tags_folder` si el vault no dice otra. */
+        const val TAG_PAGES = "tags"
 
         val EMPTY = VaultIndex(emptyMap())
 

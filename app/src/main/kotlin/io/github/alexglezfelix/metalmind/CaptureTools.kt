@@ -2,6 +2,7 @@ package io.github.alexglezfelix.metalmind
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,12 +10,17 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -79,11 +85,17 @@ sealed interface Format {
     }
 }
 
-/** Con Enter tras un elemento de lista, el renglón nuevo sigue la lista. */
+/** Con Enter tras un elemento de lista, el renglón nuevo sigue la lista; en uno vacío, la termina. */
 fun continueList(old: TextFieldValue, new: TextFieldValue): TextFieldValue {
     if (!new.selection.collapsed) return new
-    return Formatting.typedNewline(old.text, old.selection.min, old.selection.max, new.text, new.selection.end)
-        ?.toValue() ?: new
+    return Formatting.typedNewline(
+        old.text,
+        old.selection.min,
+        old.selection.max,
+        new.text,
+        new.selection.end,
+        composing = old.composition?.min,
+    )?.toValue() ?: new
 }
 
 private fun Formatted.toValue() = TextFieldValue(text, TextRange(start, end))
@@ -154,15 +166,42 @@ fun LinkSuggestions(suggestions: List<LinkSuggestion>, onPick: (LinkSuggestion) 
     }
 }
 
-/** Lo que va sobre el teclado: las sugerencias, si las hay, y la barra de formato. */
+/** Las variables de una plantilla, para ponerlas de un toque donde está el cursor. */
 @Composable
-fun CaptureToolbar(suggestions: @Composable (() -> Unit)?, onFormat: (Format) -> Unit) {
+fun TemplateVariables(onPick: (String) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for ((label, variable) in listOf(
+            R.string.variable_title to "{{title}}",
+            R.string.variable_date to "{{date}}",
+            R.string.variable_time to "{{time}}",
+        )) {
+            SuggestionChip(onClick = { onPick(variable) }, label = { Text(stringResource(label)) })
+        }
+    }
+}
+
+/**
+ * Lo que va sobre el teclado: las sugerencias, si las hay, y la barra de
+ * formato; con [onSave], también el botón de guardar (ver [Panes.saveInToolbar]).
+ */
+@Composable
+fun CaptureToolbar(suggestions: @Composable (() -> Unit)?, onFormat: (Format) -> Unit, onSave: (() -> Unit)?) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         // Sobre la barra de navegación del sistema: con el teclado arriba, el
         // imePadding de la pantalla ya la cubre y esto no suma nada.
         Column(modifier = Modifier.navigationBarsPadding()) {
             suggestions?.invoke()
-            FormatBar(onFormat)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { FormatBar(onFormat) }
+                if (onSave != null) {
+                    FilledIconButton(onClick = onSave, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.save))
+                    }
+                }
+            }
         }
     }
 }

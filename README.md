@@ -2,7 +2,7 @@
 
 App de Android para **capturar notas rápido** en un vault de [Metalmind](https://github.com/alex-glez-felix/metalmind) y **consultarlas** sin abrir la laptop.
 
-Se abre directo en el campo de texto con el teclado arriba. Escribes, guardas, y queda lista para la siguiente. La lupa busca en el vault y abre las notas para leerlas; editarlas o reorganizarlas se hace en el escritorio.
+El icono abre [Inicio](#inicio): tus notas fijadas y las recientes, con un panel lateral para ir por carpetas y tags. El widget, el tile de Ajustes rápidos y *Compartir* abren directo el campo de texto con el teclado arriba: escribes, guardas, y queda lista para la siguiente. Las notas se leen aquí; editarlas o reorganizarlas se hace en el escritorio.
 
 No sincroniza nada por su cuenta: escribe cada captura como un archivo `.md` **nuevo** en una carpeta del vault, y la sincronización la hace la herramienta que ya uses (Syncthing, git). Como nunca modifica un archivo que ya existe, no hay conflictos. Sin tags, la nota cae al buzón.
 
@@ -10,7 +10,7 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
 
 ## Cómo se guardan las notas
 
-- **Nombre**: igual que `metalmind add`. La primera línea con letras o números, en minúsculas y con las palabras unidas por `-`, con acentos y otros alfabetos tal cual, hasta 50 caracteres sin cortar palabras: `Reunión del lunes` → `reunión-del-lunes.md`. Todo lo que no es letra o número separa palabras, así que el nombre nunca lleva `/ \ : * ? " < > |`.
+- **Nombre**: igual que `metalmind add` (salvo si una [plantilla](#plantillas) lo pide). La primera línea con letras o números, en minúsculas y con las palabras unidas por `-`, con acentos y otros alfabetos tal cual, hasta 50 caracteres sin cortar palabras: `Reunión del lunes` → `reunión-del-lunes.md`. Todo lo que no es letra o número separa palabras, así que el nombre nunca lleva `/ \ : * ? " < > |`.
 - **Sin letras ni números** (solo emoji o puntuación): la fecha y la hora, `2026-10-18-090507.md`.
 - **Si el nombre ya existe**: `idea-2.md`, `idea-3.md`, … Nunca se pisa una nota. Los nombres se comparan sin distinguir mayúsculas.
 - **Contenido**: el texto tal cual, markdown plano, sin frontmatter. Los saltos de línea del final se juntan en uno.
@@ -18,14 +18,61 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
 ## Uso
 
 1. La primera vez, toca **Elegir carpeta del vault** y elige la carpeta donde quieres las capturas (la raíz del vault u otra dentro de él). El permiso queda guardado. Las notas de voz dejan su audio en `recordings/` dentro de esa carpeta.
-2. Escribe y guarda con el botón o con la tecla de acción del teclado (con teclado físico, `Ctrl+Enter`). La tecla de acción guarda en vez de saltar de línea: para notas de varias líneas, pega el texto.
-3. Para cambiar de carpeta, **Cambiar carpeta** arriba a la derecha.
+2. En Inicio, toca **+** para escribir una nota. `Enter` escribe un salto de línea; se guarda con el botón o, con teclado físico, con `Ctrl+Enter`. Con el teléfono acostado y el teclado abierto, el botón pasa a la barra de formato, para no tapar los de arriba.
+3. Para cambiar de carpeta: el panel lateral → **Ajustes** → **Cambiar carpeta**.
+
+### Inicio
+
+- **Fijadas** arriba y, debajo, las 50 notas que cambiaron hace menos, sin las páginas de tag: título, el principio del texto (sin frontmatter ni marcas de markdown), carpeta y fecha. Si la primera línea solo repite el título, el fragmento empieza en la siguiente.
+- **Fijar**: mantén pulsada una nota de cualquier lista, o toca la chincheta con la nota abierta. Igual para quitarla. Las fijadas se guardan en la app, por la ruta de la nota, nunca en el vault: no se sincronizan, y si la nota se renombra o se mueve hay que fijarla otra vez. Una que ya no está no se ve; si vuelve, sigue fijada.
+- **Copia en conflicto**: así se marca en las listas la copia que Syncthing guarda (`nota.sync-conflict-….md`) cuando una nota cambia en dos equipos antes de sincronizar. Con la nota abierta desde Inicio o una lista, el aviso ⚠ lleva a sus copias, y con una copia abierta, a la nota. La app no las junta ni las borra: eso se hace en el escritorio.
+- **+** abre la captura y la **lupa**, la búsqueda. Mantén pulsado **+** para empezar con una [plantilla](#plantillas).
+- **Panel lateral** (☰, o arrastra desde el borde):
+  - **Buzón**: las notas sin tags, como en Metalmind. Las páginas de tag (`tags/<nombre>.md`) no cuentan.
+  - **Todas las notas**.
+  - **Carpetas**, plegables. El número y la lista incluyen las subcarpetas. Las que no tienen notas (`recordings/`, por ejemplo) no salen.
+  - **Tags**, de los que están en más notas a los que menos, con las mismas reglas que las [sugerencias](#tags). El **+** crea uno.
+  - **Plantillas**: tocar una empieza una nota con ella, y el **+** escribe una [plantilla nueva](#plantillas).
+  - Tocar el encabezado de **Carpetas** o de **Tags** pliega la sección entera. La app recuerda cómo quedaron.
+  - **Ajustes**: la carpeta del vault, la de [plantillas](#plantillas), los [colores](#colores), el [texto](#texto-y-el-archivo-del-vault) y qué se ve **al abrir la app** desde su icono, *Inicio* o *Captura*.
+- **Atrás** deshace el camino: de la nota a la lista de donde vino, de ahí a Inicio, y de Inicio afuera. Los `[[links]]` y `#tags` de una nota se deshacen uno a uno.
+
+Al abrir se ve lo que hay en la caché de la app y después se releen solo las notas que cambiaron.
+
+**La captura y Atrás.** Abierta con **+**, Atrás vuelve a Inicio. Abierta directo (widget, tile, o *Al abrir la app: Captura*), Atrás vuelve a donde estabas y la casa de arriba lleva a Inicio. Lo escrito sin guardar queda como borrador en la app y sigue ahí la próxima vez que se abre la captura; lo que llega por *Compartir* no toca ese borrador ni se guarda en él.
+
+Si sales de la app y vuelves por el icono, sigue donde la dejaste. Tras 5 minutos fuera, una captura sin nada escrito deja su lugar a la pantalla elegida en Ajustes.
+
+### Plantillas
+
+Las mismas del escritorio: notas `.md` en la carpeta `plantillas/` del vault, con subcarpetas si se quiere. Llegan al teléfono con la sincronización.
+
+- **Elegir una**: mantén pulsado **+** en Inicio, o toca la hoja en la barra de la captura. La fecha y la hora se llenan solas y el cursor queda en la primera sección vacía, como en el escritorio.
+- **El nombre**: si la plantilla usa `{{title}}`, se pide antes, y es también el nombre del archivo tal como se escribe: `Backend senior` → `Backend senior.md`, en la misma carpeta que las capturas. Mientras tanto se ve arriba. Si la plantilla no lo usa, el nombre sale del texto, como en cualquier captura.
+- **Si ya había algo escrito**, no se pierde: queda dentro de la plantilla, donde iría el cursor (como `metalmind add --template`), y se puede *Deshacer*.
+- **Cambiar de idea**: con la plantilla recién puesta, elegir otra la reemplaza, y salir sin escribir nada no la deja de borrador.
+
+| Variable | Da |
+| --- | --- |
+| `{{title}}` | El nombre de la nota |
+| `{{date}}`, `{{time}}` | `2026-10-26`, `15:30` |
+| `{{date:FORMATO}}`, `{{time:FORMATO}}` | Otra forma: `{{date:dddd D [de] MMMM}}` da `lunes 26 de octubre` |
+
+Los códigos de formato son los de [Metalmind](https://github.com/alex-glez-felix/metalmind/blob/main/docs/plantillas.md). Lo que esté mal escrito se queda tal cual, y se avisa.
+
+La carpeta se cambia en **Ajustes** → **Plantillas**: si en el escritorio cambiaste `templates_folder`, pon la misma, porque esa configuración no se sincroniza. Si en la app elegiste una subcarpeta del vault, las plantillas tienen que estar dentro de ella. Por ahora las plantillas también salen como notas en las listas y los conteos, igual que en el escritorio.
+
+**Escribir una plantilla nueva**: en el panel lateral, el **+** de *Plantillas*. Pide el nombre y abre la pantalla de la captura, con *Nombre*, *Fecha* y *Hora* sobre el teclado para poner `{{title}}`, `{{date}}` y `{{time}}` donde está el cursor. Se guarda en la carpeta de plantillas, que se crea si falta; si ya hay una con ese nombre, avisa y no la pisa. Cambiar una que ya existe se hace en el escritorio.
+
+La nota del día y la plantilla que pide la página de un tag no están en el teléfono.
 
 ### Tags
 
 Sin tags, la nota cae al buzón. Para ponerle uno, escribe `#`: sobre el teclado aparecen los tags del vault, de los que están en más notas a los que menos, filtrados por lo que vas escribiendo (`#ru` → `#Rust`). Tocar uno escribe su forma más usada en el vault, así no nacen variantes (`#rust` y `#Rust` son el mismo tag).
 
 Los tags salen de los `.md` de la carpeta elegida y sus subcarpetas, con las reglas de Metalmind: `#tag` al inicio de línea o tras un espacio (fuera de código y comentarios) y `tags:` del frontmatter. Para que estén todos, elige la raíz del vault. La primera vez se leen todas las notas; después la app guarda lo leído en su caché (nunca en el vault) y solo relee las que cambiaron.
+
+**Crear un tag** antes de usarlo: en el panel lateral, el **+** de *Tags*. Crea su página, `tags/<nombre>.md`, vacía como la crea el escritorio, y desde entonces el tag sale en el panel y en las sugerencias aunque no lo lleve ninguna nota. Si ya existe, con otras mayúsculas o como alias de otro, lo dice y lleva a él. Las páginas van en `tags_folder` de `.metalmind/config.yaml` si el vault la tiene (el escritorio todavía no lee esa clave: usa siempre `tags/`).
 
 ### Links
 
@@ -38,8 +85,8 @@ Tocar una escribe `[[nombre]]` como lo escribe Metalmind: solo el nombre si bast
 Sobre el teclado hay una barra con negrita, cursiva, lista, checkbox y código. Escribe markdown plano (`**negrita**`, `*cursiva*`, `- `, `- [ ] `, `` `código` ``), así que la nota queda igual en el escritorio:
 
 - **Negrita, cursiva y código** envuelven lo seleccionado; con varias líneas, el código va en un bloque ```` ``` ````. Si lo seleccionado ya tiene ese formato (o una parte), lo quitan. Sin selección escriben el par de marcas con el cursor en medio, y al tocar otra vez el cursor sale del par para seguir escribiendo sin formato.
-- **Lista y checkbox** se ponen al inicio del renglón (o de todos los seleccionados), y tocar otra vez los quita. Una lista pasa a checkbox y al revés. Con el cursor al final de un elemento, empiezan otro debajo (la tecla de acción del teclado guarda, y así se escribe una lista en el teléfono); tocar otra vez en ese elemento vacío lo borra. Para quitarle la marca a un elemento con texto, pon el cursor dentro del renglón.
-- Con teclado físico, `Enter` tras un elemento empieza otro igual, y `Enter` en uno vacío termina la lista.
+- **Lista y checkbox** se ponen al inicio del renglón (o de todos los seleccionados), y tocar otra vez los quita. Una lista pasa a checkbox y al revés. Con el cursor al final de un elemento, empiezan otro debajo, igual que `Enter`; tocar otra vez en ese elemento vacío lo borra. Para quitarle la marca a un elemento con texto, pon el cursor dentro del renglón.
+- `Enter` tras un elemento empieza otro igual, y en uno vacío termina la lista. Vale con el teclado en pantalla y con uno físico.
 
 | Atajo | Formato |
 | --- | --- |
@@ -51,27 +98,84 @@ Sobre el teclado hay una barra con negrita, cursiva, lista, checkbox y código. 
 
 ### Buscar
 
-Toca la lupa arriba a la derecha (con teclado físico, `Ctrl+K`). Los resultados salen conforme escribes:
+Toca la lupa, en Inicio o en la captura (con teclado físico, `Ctrl+K`). Los resultados salen conforme escribes:
 
 - Cada palabra tiene que estar en el título (el nombre del archivo) o en el texto de la nota, en cualquier orden y sin distinguir mayúsculas ni acentos: `reunion lunes` encuentra *Reunión del lunes*. El frontmatter no se busca.
 - `#tag` deja solo las notas con ese tag, con las mismas reglas que las sugerencias (`#rust` es `#Rust`, en el texto o en `tags:`). Al escribir `#` aparecen los tags del vault, como en la captura. Se combina con palabras: `#rust async`.
 - Primero las notas con lo buscado en el título; después, las más recientes. Sin nada escrito, las últimas que cambiaron.
+- Cada resultado muestra la línea donde está lo buscado, resaltado y sin marcas de markdown, como en Inicio. Si está en algo que no se lee (la dirección de un link, un comentario `%% %%`), la línea sale tal cual.
 - `↓` y `↑` marcan un resultado y `Enter` lo abre (sin marcar, el primero); `Esc` vuelve.
 
 Se busca en lo que la app ya tiene en su caché (la misma de los tags, que ahora guarda también el texto), así que escribir no relee el vault: al abrir la búsqueda solo se releen las notas que cambiaron.
 
-Tocar un resultado abre la nota **solo para leer**, con el markdown renderizado como en la vista de lectura de Obsidian: encabezados, **negrita**, *cursiva*, ~~tachado~~, `==resaltado==`, código, listas (también de tareas, `☐`/`☑`), citas y callouts, y líneas horizontales; los comentarios `%% %%` no se ven. Las tablas, fórmulas y HTML se muestran tal cual. Cada línea de la nota es una línea en pantalla, como se escribió.
+Tocar un resultado abre la nota para [leerla](#leer-una-nota). Atrás, o `Esc`, vuelve a la nota anterior y luego a la búsqueda; `Ctrl+K` vuelve directo a la búsqueda.
 
+### Leer una nota
+
+Las notas se abren **solo para leer**, con el markdown renderizado como en la vista de lectura de Obsidian: encabezados, **negrita**, *cursiva*, ~~tachado~~, `==resaltado==`, código, listas, citas y líneas horizontales; los comentarios `%% %%` no se ven y el HTML se muestra tal cual. Cada línea de la nota es una línea en pantalla, como se escribió. Lo que está a medias (una tabla sin su separadora, una valla sin cerrar) se ve como está escrito.
+
+- **Tablas**: con la alineación de cada columna (`:--`, `:-:`, `--:`) y formato, links y `<br>` dentro de las celdas. Si no caben, se desplazan de lado. Son las mismas que reconoce Metalmind: un `|` escapado (`\|`) o dentro de código, de una fórmula o de un `[[link|alias]]` no separa celdas.
+- **Tareas**: una casilla marcada con lo que sea (`[x]`, `[-]`) cuenta como hecha, como en Obsidian. Aquí no se pueden marcar: la app no modifica notas.
+- **Citas y callouts**, anidados, con el color y el icono de cada tipo. Los plegables (`> [!note]-`) se ven abiertos.
+- **Código**: las líneas largas no se parten, se desplazan de lado. El botón lo copia entero.
+- **Imágenes** del vault: `![[foto.png]]`, `![[foto.png|300]]` (el ancho) y `![texto](fotos/foto.png)`. Se buscan por nombre o ruta, como los links, y desde la carpeta de la nota con `./` o `../`. En medio de un texto queda su nombre y la imagen va debajo del renglón. Las `svg` no se pueden mostrar, y las de internet (`![](https://…)`) son un link: la app no tiene red.
+- **Fórmulas** LaTeX, `$…$` en el texto y `$$…$$` en bloque, compuestas en el teléfono con [RaTeX](https://github.com/erweixin/RaTeX), el mismo motor que usa Metalmind. Las reglas también son las suyas: `$` no abre si lo sigue un espacio, ni cierra si lo precede un espacio o lo sigue un número, así que `$20 y $30` son precios. Lo único distinto: el `$` de `US$ 5` nunca cierra una fórmula. Una fórmula con un error se ve como está escrita.
+- **Índice** (el botón de la lista, arriba): los encabezados de la nota; tocar uno lleva a él. No sale si hay menos de dos. Un link a un título de la misma nota (`[[#Título]]`) también lleva a él.
+- **Quién la enlaza**: al final, las notas con algún link a esta y el renglón donde está. Tocar una la abre y Atrás vuelve al mismo sitio. Cuentan los mismos links que se pueden tocar, con las mismas reglas (los del frontmatter, no).
 - Un `#tag` busca las notas con ese tag.
 - Un `[[link]]` (o `[texto](otra-nota.md)`) abre la nota a la que apunta, por nombre o ruta, sin distinguir mayúsculas. Con alias (`[[nota|texto]]`) se ve el alias.
 - Los links a la web (`[texto](https://…)`, `<https://…>` o una URL suelta) se abren en el navegador.
-- El texto se puede seleccionar y copiar (sin las marcas de markdown).
+- El texto se puede seleccionar y copiar (sin las marcas de markdown; una fórmula se copia como su LaTeX). Una selección no pasa de lo que cabe en pantalla: al alejarse de donde empieza, se pierde.
 
-Atrás, o `Esc`, vuelve a la nota anterior y luego a la búsqueda; `Ctrl+K` vuelve directo a la búsqueda.
+### Colores
+
+En **Ajustes → Colores** se elige entre los colores del teléfono (los del fondo de pantalla; así viene la app), **Metalmind oscuro**, **Metalmind claro** y tus temas. Con *Un tema en claro y otro en oscuro* cambian cuando cambia el teléfono. Lo elegido se guarda en la app.
+
+Tus temas van en `.metalmind/themes/<nombre>.yaml`, dentro del vault, con [el mismo formato que en Metalmind](https://github.com/alex-glez-felix/metalmind/blob/main/docs/config.md#temas): el archivo que ya tengas en `~/.config/metalmind/themes/` sirve copiado tal cual. Lo más corto es partir de uno de fábrica:
+
+```yaml
+# .metalmind/themes/bosque.yaml
+extends: metalmind-oscuro
+
+palette:
+  bg: "#1b211c"
+  blue: "#8fc7a0"
+
+roles:
+  accent: orange
+```
+
+- La app solo lee esa carpeta, nunca escribe en ella. Un cambio se ve al volver a la app.
+- Se cargan y se rechazan por lo mismo que en la laptop. Si el tema elegido no carga, se usa el de fábrica (Metalmind claro para el lado claro; si no, el oscuro), y se avisa con archivo y línea: `.metalmind/themes/bosque.yaml:5:9: …`. Una clave desconocida avisa y lo demás se aplica.
+- Se usan los colores, los `headings`, `text.editor` y `text.math`. El espaciado, los radios y las medidas de las partes de la ventana no: aquí manda el tamaño del teléfono.
+- El formato no tiene colores para los callouts: van con `accent`, `warning`, `danger`, `text_muted` y los de la pizarra (`board_color_4` a `board_color_6`).
+- Un texto que no se lee sobre su fondo (menos de 4.5:1, el mínimo de WCAG AA) se aclara u oscurece lo justo. Pasa con alguno de Metalmind claro, como el código en línea.
+
+### Texto y el archivo del vault
+
+En **Ajustes → Texto** se cambian el tamaño de letra de toda la app y el interlineado y el margen de las notas, con una muestra. El tamaño se suma al que ya tenga puesto Android.
+
+Lo mismo, y el tema, se puede poner en `.metalmind/android.yaml`, dentro del vault. Las claves se llaman como en [la configuración de Metalmind](https://github.com/alex-glez-felix/metalmind/blob/main/docs/config.md); todas son opcionales:
+
+```yaml
+theme: metalmind-oscuro      # uno, telefono, o { light: metalmind-claro, dark: metalmind-oscuro }
+font:
+  size: 16                   # de 10 a 24; en la laptop son píxeles, aquí sp
+text:
+  editor:
+    line_height: 1.5         # de 1 a 3, veces la letra; sin esto, el del tema
+editor:
+  padding:
+    horizontal: 16           # de 0 a 64
+```
+
+- **Gana lo último que cambiaste**, clave por clave. Lo que eliges en Ajustes vale hasta que el archivo diga otra cosa de la que decía entonces. Debajo de cada ajuste se ve si sale del archivo, y con *Usar lo del archivo* se quita lo elegido en la app.
+- Es solo para el teléfono: el escritorio no lo lee. Va aparte de `.metalmind/config.yaml`, que es del escritorio (ahí guarda las vistas) y avisaría de estas claves como desconocidas.
+- La app no lo crea ni lo cambia. Un valor equivocado o una clave que el teléfono no usa se avisan con su línea, y lo demás se aplica. Si el YAML está roto, vale lo elegido en Ajustes o lo de fábrica.
 
 ### Tablet y pantallas grandes
 
-Cuando la ventana es grande en las dos direcciones (al menos 600 × 480 dp: una tablet en cualquier orientación, o una ventana dividida que quede así de grande), la app se parte en dos paneles: la búsqueda a la izquierda y, a la derecha, la nota abierta o, si no hay ninguna, la captura. Un teléfono, también acostado, sigue con un panel. La app no fija la orientación: al girar se reacomoda sin perder lo escrito ni la nota abierta. Con dos paneles, la lista se relee al volver a la app y al guardar, así la nota recién guardada ya sale.
+Cuando la ventana es grande en las dos direcciones (al menos 600 × 480 dp: una tablet en cualquier orientación, o una ventana dividida que quede así de grande), la app se parte en dos paneles: la búsqueda a la izquierda y, a la derecha, la nota abierta o, si no hay ninguna, la captura. Inicio también: la lista a la izquierda y la nota a la derecha. Un teléfono, también acostado, sigue con un panel. La app no fija la orientación: al girar se reacomoda sin perder lo escrito ni la nota abierta. Con dos paneles, la lista se relee al volver a la app y al guardar, así la nota recién guardada ya sale.
 
 Con teclado físico, en la captura con dos paneles (en un panel, `Ctrl+K`, `Enter`, `Esc` y `Ctrl+Enter` hacen lo de siempre):
 
@@ -90,11 +194,12 @@ El micrófono de arriba **graba siempre a un audio en el vault**, sin red y sin 
 
 - **Grabar**: pausa, sigue y *Guardar audio* (con Whisper, *Transcribir*). Hasta 10 minutos. La pantalla queda encendida mientras graba.
 - **Salir de la app mientras grabas** (botón de inicio, cambiar de app, Atrás, bloquear la pantalla, una llamada, o abrir el navegador o el selector de archivos desde los ajustes de voz) detiene la grabación y guarda lo grabado en `recordings/`, igual que *Guardar audio*. No se graba en segundo plano y no se transcribe, aunque Whisper esté encendido: el audio queda pendiente. La próxima vez que veas la app, un aviso dice dónde quedó.
-- **Si el sistema mata la app a mitad de la grabación**, lo grabado se pierde: hasta detener solo está en memoria. Pasa lo mismo si la mata en los segundos que tarda en guardarse después de salir. Un audio a medio codificar nunca llega a `recordings/`.
+- **Si la app se cierra a mitad de la grabación** (Android la mata, o falla), lo grabado no se pierde: mientras grabas se escribe también en el almacenamiento privado de la app (1.9 MB por minuto, unos 19 MB en 10 minutos). Al volver a abrirla pasa solo a `recordings/`, con la hora del corte, y un aviso dice dónde quedó. Vale igual si se cierra mientras lo guarda. Ese archivo temporal se borra solo cuando el audio ya está entero en `recordings/`, o al descartar.
+- **Con el teléfono casi lleno** (menos de 200 MB libres), la app sigue grabando pero deja de escribir el temporal, para que quepa el audio final; la pantalla de grabación lo dice. Si entonces se cierra de golpe, solo se rescata lo de antes del aviso. Si al guardar no cabe ni el audio, lo dice y lo conserva entero en memoria: libera espacio y vuelve a la app sin cerrarla, y pasa a `recordings/`.
 - **Descartar** tira la grabación: no queda ningún audio. Es la única forma de que una grabación no llegue a `recordings/`.
-- **Dónde**: `recordings/` **dentro de la carpeta elegida**, igual que las notas. Si elegiste la raíz del vault, es `<vault>/recordings/`; si elegiste una subcarpeta (por ejemplo `capturas/`), es `capturas/recordings/`. La app la crea si no está.
+- **Dónde**: `recordings/` **dentro de la carpeta elegida**, igual que las notas. Si elegiste la raíz del vault, es `<vault>/recordings/`; si elegiste una subcarpeta (por ejemplo `capturas/`), es `capturas/recordings/`. La app la crea si no está; si ya hay una con otras mayúsculas (`Recordings/`), usa esa.
 - **Formato y nombre**: m4a (AAC, unos 240 KB por minuto), con la fecha y la hora de cuando se detuvo: `2026-11-03-091500.m4a`. Si el nombre ya existe, `-2`, `-3`, …: nunca se pisa un archivo.
-- **Si el vault no responde** (se perdió el permiso de la carpeta, o la carpeta ya no está), el audio se queda en la app, se avisa, y pasa a `recordings/` la próxima vez que se abre la captura con una carpeta que funcione.
+- **Si el vault no responde** (se perdió el permiso de la carpeta, o la carpeta ya no está), el audio se queda en la app, se avisa, y pasa a `recordings/` la próxima vez que se abre la app con una carpeta que funcione.
 - **Atajo**: mantén pulsado el ícono de la app → *Nota de voz* abre la captura grabando.
 
 #### Transcribir en el teléfono (Whisper)
@@ -122,7 +227,7 @@ El WER es el del artículo de Whisper para el modelo sin cuantizar (tabla D.2.4)
 
 Los audios de `recordings/` que nadie transcribió quedan para un script fuera del teléfono (por ejemplo en el servidor, al que Syncthing lleva el vault). La app no trae ese script; esto es lo que tiene que saber para **no transcribir nunca dos veces**:
 
-- **Dónde**: los `*.m4a` de cada carpeta `recordings/` del vault (una por cada carpeta que se haya elegido en la app; con la raíz, `<vault>/recordings/`). No cuentan los ocultos: Syncthing escribe `.syncthing.<nombre>.tmp` mientras copia. Tampoco los que estén dentro de una carpeta oculta (`.stversions/recordings/…`).
+- **Dónde**: los `*.m4a` de cada carpeta `recordings/` del vault, sin distinguir mayúsculas en el nombre de la carpeta (una por cada carpeta que se haya elegido en la app; con la raíz, `<vault>/recordings/`). No cuentan los ocultos: Syncthing escribe `.syncthing.<nombre>.tmp` mientras copia. Tampoco los que estén dentro de una carpeta oculta (`.stversions/recordings/…`).
 - **Transcrito = alguna nota lo nombra.** Un audio `2026-11-03-091500.m4a` ya está transcrito si algún `.md` del vault contiene su nombre de archivo entero, sin distinguir mayúsculas: el enlace que escribe la app (`![[2026-11-03-091500.m4a]]`), o cualquier otro (`[[…|alias]]`, `[…](recordings/…)`). "Entero" quiere decir sin letra, número, `.`, `_` ni `-` pegados delante, ni letra, número, `_` o `-` detrás: `…-091500.m4a` no cuenta como `…-091500-2.m4a`. Si ninguna nota lo nombra, está **pendiente**.
 - **Lo que hace el script** con un pendiente: transcribirlo y crear una nota que lo enlace (`![[2026-11-03-091500.m4a]]`), por ejemplo con `metalmind add`. Esa nota es justo la marca de transcrito, así que la próxima pasada se lo salta. El audio no se toca ni se mueve: es la fuente de verdad, y el texto se puede regenerar.
 - **Esperar un poco**: con Whisper en el teléfono, el audio llega al vault al detener y la nota que lo enlaza llega después, cuando se guarda la captura (segundos o minutos; Syncthing los puede traer en cualquier orden). Conviene procesar solo los audios sin cambios desde hace un rato (por ejemplo, `mtime` de más de 30 minutos) y volver a mirar que siga pendiente justo antes de crear la nota.
@@ -174,7 +279,7 @@ La app solo escribe en una carpeta del teléfono; Syncthing la lleva al resto de
 2. Empareja los dos dispositivos (en cada uno, **Agregar dispositivo** con el ID del otro).
 3. En la computadora, comparte la carpeta del vault con el teléfono. En el teléfono, acéptala y elige dónde guardarla, por ejemplo `Documentos/vault`. Tipo de carpeta: **Enviar y recibir**.
 4. En Metalmind para Android, **Elegir carpeta del vault** y elige esa misma carpeta (`Documentos/vault`) o una dentro de ella.
-5. Lo que captures aparece en la computadora cuando Syncthing sincroniza. Como cada captura es un archivo nuevo, no hay conflictos aunque edites el vault en la computadora al mismo tiempo.
+5. Lo que captures aparece en la computadora cuando Syncthing sincroniza. Como cada captura es un archivo nuevo, no hay conflictos aunque edites el vault en la computadora al mismo tiempo. Si editas la misma nota en dos computadoras sí puede haberlos, y la app [los marca](#inicio).
 
 Si no quieres el vault entero en el teléfono, comparte solo una subcarpeta (por ejemplo `capturas/`) y elígela en la app; Metalmind la ve como cualquier carpeta del vault.
 
@@ -182,10 +287,15 @@ Con git funciona igual: elige la carpeta del clon (por ejemplo, la de Termux o l
 
 ## Desarrollo
 
-- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, los links (`LinkCompletion`), el formato (`Formatting`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), el markdown de la vista de nota (`NoteMarkdown`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
+- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), las plantillas (`NoteTemplate`, `DateFormat`, `NoteTitle`), crear tags y plantillas sin pisar (`NewFile`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
 - `app/`: la app, Jetpack Compose. Lee y escribe en la carpeta con el Storage Access Framework. Cuándo hay dos paneles y cómo se mueven las flechas por la lista están en `Panes`, con tests JVM: `./gradlew :app:testDebugUnitTest`.
 
+- Editar notas que ya existen (`NoteEditor`, `NoteWriter` y `FileEditJournal` en `core`, `SafNoteFiles` en `app`): está escrito y probado, pero **ninguna pantalla lo usa todavía**. El porqué y el plan, en [docs/edicion.md](docs/edicion.md). `NoteWriterDeviceTest` lo prueba en el almacenamiento de verdad, con el shell reemplazando y borrando la nota en medio: necesita un dispositivo con la carpeta ya elegida en la app; sin ella, se salta.
 - `app/src/main/cpp/`: el puente JNI con whisper.cpp. CMake baja la versión fijada (con su SHA-256) y compila ggml con una variante por cada familia de CPU ARM (dotprod, fp16, i8mm, SVE…); al arrancar se carga la mejor que tenga el teléfono. El código nativo se compila en Release (`-O3`) también en el APK debug: sin optimizar, whisper va unas 30 veces más lento (en el emulador, 199 s contra 7 s para 24 s de audio). CI lo comprueba. Whisper usa un hilo por núcleo sin contar los pequeños (`TranscribeThreads`), nunca más que los núcleos disponibles: con un hilo de más, cada paso espera al que no tiene núcleo y tarda decenas de veces más. Hace falta el NDK (`ndk;27.3.13750724`) y CMake 3.31.6 del SDK; Gradle los instala si faltan y aceptaste las licencias. Solo `arm64-v8a` (teléfonos) y `x86_64` (emulador).
+
+- Las fórmulas las compone RaTeX (`io.github.erweixin:ratex-android`), código nativo con las fuentes de KaTeX: suma unos 5 MB al APK. Corre en su propio hilo, con pila de sobra. `FormulasDeviceTest` (en un emulador o un teléfono, `./gradlew connectedDebugAndroidTest`) comprueba que compone las mismas fórmulas que el escritorio y que ninguna rota cierra la app; CI no la corre.
+
+- Los temas los lee `Themes` con [snakeyaml-engine](https://bitbucket.org/snakeyaml/snakeyaml-engine) (YAML 1.2, 0.3 MB sin reducir). Los dos de fábrica son copias exactas de `crates/metalmind-config/themes/` del escritorio, y de ahí salen también las claves que existen: al cambiar allá, se copian a `core/src/main/resources/themes/`, y sus snapshots a `core/src/test/resources/escritorio/`.
 
 ### Probar la transcripción en el dispositivo
 
@@ -201,6 +311,6 @@ adb logcat -s WhisperDeviceTest Whisper whisper   # el texto, el tiempo, cuánta
 
 En logcat, `Whisper` dice cuántos hilos usa, si ggml está optimizado y qué instrucciones tiene la variante elegida (`DOTPROD`, `MATMUL_INT8` = i8mm, `SVE`…); `whisper` dice de qué archivo la cargó (`load_backend: loaded CPU backend from …/libggml-cpu-android_armv8.6_1.so`). Para comparar hilos: `./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.threads=6`.
 
-Sin esos archivos, `WhisperDeviceTest` se salta. `VoiceRecordingsDeviceTest` comprueba el m4a y, si la app ya tiene carpeta elegida, que el audio llegue a `recordings/` sin pisar otro y que, sin carpeta, espere en la app y pase después. El micrófono del emulador no recibe audio del anfitrión con PipeWire, por eso la prueba usa un WAV en lugar del micrófono; lo demás (VoiceSession, JNI, whisper) es lo mismo que en la app.
+Sin esos archivos, `WhisperDeviceTest` se salta. `VoiceRecordingsDeviceTest` comprueba el m4a y, si la app ya tiene carpeta elegida, que el audio llegue a `recordings/` sin pisar otro, que, sin carpeta, espere en la app y pase después, y que se rescate lo que dejó una grabación cortada. El micrófono del emulador no recibe audio del anfitrión con PipeWire, por eso la prueba usa un WAV en lugar del micrófono; lo demás (VoiceSession, JNI, whisper) es lo mismo que en la app.
 
-Licencia: GPL-3.0. whisper.cpp y ggml son MIT; los modelos de Whisper, MIT (OpenAI).
+Licencia: GPL-3.0. whisper.cpp y ggml son MIT; los modelos de Whisper, MIT (OpenAI). RaTeX es MIT, y las fuentes de KaTeX que trae, SIL OFL 1.1. snakeyaml-engine es Apache-2.0.

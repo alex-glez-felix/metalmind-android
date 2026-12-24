@@ -141,6 +141,24 @@ class FormattingTest {
     }
 
     @Test
+    fun `Enter que además corrige la palabra a medias sigue la lista`() {
+        // El teclado en pantalla cambia "lehce" por "leche" y escribe el salto de una vez.
+        assertEquals(Formatted("- leche\n- ", 10, 10), Formatting.typedNewline("- lehce", 7, 7, "- leche\n", 8, composing = 2))
+        assertEquals(Formatted("- [ ] té\n- [ ] \nfin", 15, 15), Formatting.typedNewline("- [ ] te\nfin", 8, 8, "- [ ] té\n\nfin", 9, composing = 6))
+        // La palabra a medias sin cambios, y una que solo se alarga.
+        assertEquals(Formatted("- pan\n- ", 8, 8), Formatting.typedNewline("- pan", 5, 5, "- pan\n", 6, composing = 2))
+        assertEquals(Formatted("- panes\n- ", 10, 10), Formatting.typedNewline("- pane", 6, 6, "- panes\n", 8, composing = 2))
+        // Sin palabra a medias es pegar un renglón; con dos saltos, también.
+        assertNull(Formatting.typedNewline("- lehce", 7, 7, "- leche\n", 8))
+        assertNull(Formatting.typedNewline("- pan", 5, 5, "- a\nb\n", 6, composing = 2))
+        // Cambió algo antes de la palabra, o después del cursor.
+        assertNull(Formatting.typedNewline("- pan", 5, 5, "* pan\n", 6, composing = 2))
+        assertNull(Formatting.typedNewline("- pan x", 5, 5, "- pan\n y", 6, composing = 2))
+        // Corregir sin Enter no toca nada.
+        assertNull(Formatting.typedNewline("- lehce", 7, 7, "- leche", 7, composing = 2))
+    }
+
+    @Test
     fun `quitar marcas por dentro no empareja dos spans distintos`() {
         assertEquals("«a y b»", inline("«**a** y **b**»", Inline.BOLD))
         assertEquals("«a y b»", inline("«*a* y *b*»", Inline.ITALIC))
