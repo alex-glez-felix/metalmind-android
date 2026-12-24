@@ -29,7 +29,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -173,7 +172,8 @@ fun AppendBar(state: AppendState, noteText: String, index: VaultIndex, onDone: (
         state.keep()
         state.open = false
     }
-    val inside by produceState(false, noteText) { value = withContext(Dispatchers.Default) { NoteAppender.endsInside(noteText) } }
+    var inside by remember { mutableStateOf(false) }
+    LaunchedEffect(noteText) { inside = withContext(Dispatchers.Default) { NoteAppender.endsInside(noteText) } }
 
     val saved = stringResource(R.string.append_saved)
     val failed = stringResource(R.string.append_failed)
