@@ -18,7 +18,7 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
 ## Uso
 
 1. La primera vez, toca **Elegir carpeta del vault** y elige la carpeta donde quieres las capturas (la raíz del vault u otra dentro de él). El permiso queda guardado. Las notas de voz dejan su audio en `recordings/` dentro de esa carpeta.
-2. En Inicio, toca **+** para escribir una nota. Guarda con el botón o con la tecla de acción del teclado (con teclado físico, `Ctrl+Enter`). La tecla de acción guarda en vez de saltar de línea: para notas de varias líneas, pega el texto.
+2. En Inicio, toca **+** para escribir una nota. Guarda con el botón o con la tecla de acción del teclado (con teclado físico, `Ctrl+Enter`). La tecla de acción guarda en vez de saltar de línea: para notas de varias líneas, pega el texto. Con el teléfono acostado y el teclado abierto, el botón pasa a la barra de formato, para no tapar los de arriba.
 3. Para cambiar de carpeta: el panel lateral → **Ajustes** → **Cambiar carpeta**.
 
 ### Inicio

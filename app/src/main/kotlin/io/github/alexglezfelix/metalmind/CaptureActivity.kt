@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -311,76 +312,81 @@ private fun CaptureScreen(
 
     @Composable
     fun CapturePane(onSearch: () -> Unit, showSearch: Boolean, modifier: Modifier) {
-        Scaffold(
-            modifier = modifier,
-            topBar = {
-                TopAppBar(
-                    navigationIcon = {
-                        when {
-                            // Al compartir, Atrás vuelve a la otra app: aquí no hay a dónde ir.
-                            entry.isShare -> {}
-                            entry.direct -> IconButton(onClick = onHome) {
-                                Icon(Icons.Filled.Home, contentDescription = stringResource(R.string.go_home))
-                            }
-                            else -> IconButton(onClick = onClose) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                            }
-                        }
-                    },
-                    title = { Text(SafNoteFolder.label(current), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    actions = {
-                        // Con dos paneles la búsqueda ya está a la izquierda.
-                        VoiceButton(voice)
-                        if (showSearch) {
-                            IconButton(onClick = onSearch) {
-                                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
-                            }
-                        }
-                    },
-                )
-            },
-            snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = {
-                CaptureToolbar(
-                    suggestions = when {
-                        linkQuery != null && links.isNotEmpty() -> {
-                            {
-                                LinkSuggestions(links) { picked ->
-                                    val done = LinkCompletion.accept(text, linkQuery, picked.target)
-                                    field = TextFieldValue(done.text, TextRange(done.cursor))
+        BoxWithConstraints(modifier) {
+            val saveInToolbar = Panes.saveInToolbar(maxHeight.value)
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        navigationIcon = {
+                            when {
+                                // Al compartir, Atrás vuelve a la otra app: aquí no hay a dónde ir.
+                                entry.isShare -> {}
+                                entry.direct -> IconButton(onClick = onHome) {
+                                    Icon(Icons.Filled.Home, contentDescription = stringResource(R.string.go_home))
+                                }
+                                else -> IconButton(onClick = onClose) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                                 }
                             }
-                        }
-                        query != null && suggestions.isNotEmpty() -> {
-                            {
-                                TagSuggestions(suggestions) { picked ->
-                                    val done = TagCompletion.accept(text, query, picked.name)
-                                    field = TextFieldValue(done.text, TextRange(done.cursor))
+                        },
+                        title = { Text(SafNoteFolder.label(current), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        actions = {
+                            // Con dos paneles la búsqueda ya está a la izquierda.
+                            VoiceButton(voice)
+                            if (showSearch) {
+                                IconButton(onClick = onSearch) {
+                                    Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
                                 }
                             }
+                        },
+                    )
+                },
+                snackbarHost = { SnackbarHost(snackbar) },
+                bottomBar = {
+                    CaptureToolbar(
+                        suggestions = when {
+                            linkQuery != null && links.isNotEmpty() -> {
+                                {
+                                    LinkSuggestions(links) { picked ->
+                                        val done = LinkCompletion.accept(text, linkQuery, picked.target)
+                                        field = TextFieldValue(done.text, TextRange(done.cursor))
+                                    }
+                                }
+                            }
+                            query != null && suggestions.isNotEmpty() -> {
+                                {
+                                    TagSuggestions(suggestions) { picked ->
+                                        val done = TagCompletion.accept(text, query, picked.name)
+                                        field = TextFieldValue(done.text, TextRange(done.cursor))
+                                    }
+                                }
+                            }
+                            else -> null
+                        },
+                        onFormat = { field = it.apply(field) },
+                        // Una lambda y no `::save`: Compose da por iguales dos referencias
+                        // aunque hayan capturado otro texto, y guardaría el de antes.
+                        onSave = if (text.isNotBlank() && saveInToolbar) ({ save() }) else null,
+                    )
+                },
+                floatingActionButton = {
+                    if (text.isNotBlank() && !saveInToolbar) {
+                        FloatingActionButton(onClick = ::save) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.save))
                         }
-                        else -> null
-                    },
-                    onFormat = { field = it.apply(field) },
-                )
-            },
-            floatingActionButton = {
-                if (text.isNotBlank()) {
-                    FloatingActionButton(onClick = ::save) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.save))
                     }
-                }
-            },
-        ) { padding ->
-            CaptureField(
-                value = field,
-                onValueChange = { field = continueList(field, it) },
-                onSave = ::save,
-                onSearch = onSearch,
-                onFormat = { field = it.apply(field) },
-                focus = captureFocus,
-                modifier = Modifier.padding(padding).fillMaxSize(),
-            )
+                },
+            ) { padding ->
+                CaptureField(
+                    value = field,
+                    onValueChange = { field = continueList(field, it) },
+                    onSave = ::save,
+                    onSearch = onSearch,
+                    onFormat = { field = it.apply(field) },
+                    focus = captureFocus,
+                    modifier = Modifier.padding(padding).fillMaxSize(),
+                )
+            }
         }
     }
 
