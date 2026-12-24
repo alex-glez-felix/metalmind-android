@@ -198,6 +198,104 @@ class NoteOwnerTest {
         for (line in listOf("A", "de otra", "b", "más", "c")) assertTrue(line in left, "falta $line en $left")
     }
 
+    /** Lo que quedó tras un cierre a medio guardar [before] como [after], con la nota diciendo ahora [now]. */
+    private fun crashed(before: String, after: String, now: String): Disk {
+        clean()
+        journal.put(PendingEdit(NOTE, after, before.toByteArray(), after.toByteArray(), PendingEdit.Kind.Rewrite))
+        NoteWriter(Disk(), FileEditJournal(File(dir, "otro"))).let { NoteEditing(it, drafts, NoteAppender(it, appends)) }
+            .keep(NoteDraft(NOTE, before.toByteArray(), after, 0))
+        return Disk().apply { text = now }
+    }
+
+    @Test
+    fun `tras un cierre, de lo mío solo se pone lo que no se ve en la nota`() {
+        val cases = listOf(
+            // Llegó, y otro equipo quitó un renglón mío: los demás no se repiten.
+            listOf("a\n", "a\nuno\ndos\n", "a\ndos\n", "a\nuno\ndos\n"),
+            // No llegó, y otro equipo agregó el mismo renglón: lo que quité aquí sigue quitado.
+            listOf("a\nsecreto\nb\n", "a\nb\n- pan\n", "a\nsecreto\nb\n- pan\n", "a\nb\n- pan\n"),
+            // Llegó todo, y otro equipo siguió: no hay nada que poner.
+            listOf("a\n", "a\nuno\n", "x\na\nuno\n", "x\na\nuno\n"),
+            // No llegó nada.
+            listOf("a\nb\n", "a\nmio\nb\n", "a\nb\nsuyo\n", "a\nmio\nb\nsuyo\n"),
+        )
+        for ((before, after, now, want) in cases) {
+            val disk = crashed(before, after, now)
+            val editing = editing(disk)
+            editing.recover { true }
+            assertEquals(0, journal.all().size)
+            editing.draft(NOTE)?.let { assertIs<EditorResult.Saved>(editing.save(it), "<$now>") }
+            assertEquals(want, disk.text)
+        }
+    }
+
+    @Test
+    fun `si a la nota le falta algo que nadie quitó, queda en un borrador que pregunta`() {
+        // Un apagón a media escritura: ni la de antes ni la de después, ni una mezcla de las dos.
+        val disk = crashed("a\nimportante\nb\n", "mio\na\nimportante\nb\n", "mio\na\nimpo\u0000\u0000\nb\n")
+        val editing = editing(disk)
+        editing.recover { true }
+        val draft = assertNotNull(editing.draft(NOTE))
+        assertTrue(draft.ask)
+        val conflict = assertIs<EditorResult.Conflict>(editing.save(draft))
+        // Lo que viene elegido la deja entera.
+        val answers = Rewrite.Answers(NoteVersion.of(conflict.theirs), conflict.merged.conflicts.map { MergeChoice.Both })
+        assertIs<EditorResult.Saved>(editing.save(editing.draft(NOTE)!!, answers))
+        for (line in listOf("mio", "a", "importante", "b")) assertEquals(1, disk.text!!.split('\n').count { it == line }, "$line en <${disk.text}>")
+        // También si se descarta lo escrito.
+        val again = crashed("a\nimportante\nb\n", "mio\na\nimportante\nb\n", "mio\na\nimpo\u0000\u0000\nb\n")
+        editing(again).discard(NOTE)
+        assertTrue("importante" in assertNotNull(drafts.load(NOTE)).text)
+    }
+
+    @Test
+    fun `descartar tras un No se guardó deja la nota como estaba, aunque sí hubiera quedado`() {
+        var told = 0
+        for (at in 0..80) {
+            clean()
+            val disk = Disk { if (it >= at) throw IOException("EIO") }.apply { text = whole }
+            val editing = editing(disk)
+            val result = editing.save(NoteDraft(NOTE, whole.toByteArray(), longer, 0))
+            disk.before = {}
+            if (result !is EditorResult.NotSaved) continue
+            told++
+            editing.discard(NOTE)
+            assertEquals(whole, disk.text, "$at")
+            assertNull(editing.draft(NOTE))
+        }
+        assertTrue(told > 20)
+    }
+
+    @Test
+    fun `quien manda dos veces sin leer lo que quedó no repite lo suyo`() {
+        val editing = editing(Disk().apply { text = "a\n" })
+        val one = open(editing)
+        val two = open(editing)
+        editing.keep(one.typed("a\nde la otra\n"))
+        editing.keep(two.typed("a\nmio\n"))
+        assertEquals("a\nde la otra\nmio\nsigo\n", editing.keep(two.typed("a\nmio\nsigo\n")).text)
+    }
+
+    @Test
+    fun `un choque dice si lo escrito quedó en borrador`() {
+        var full = false
+        val tight = object : NoteDrafts by drafts {
+            override fun save(draft: NoteDraft) = if (full) throw IOException("No space left on device") else drafts.save(draft)
+        }
+        val disk = Disk().apply { text = "a\n" }
+        val editing = editing(disk, tight)
+        val kept = editing.keep(open(editing).typed("uno\n"))
+        disk.text = "b\n"
+        assertTrue(assertIs<EditorResult.Conflict>(editing.save(kept)).kept)
+        full = true
+        assertEquals(false, assertIs<EditorResult.Conflict>(editing.save(editing.draft(NOTE)!!.typed("uno y dos\n"))).kept)
+        // Un borrador que no se puede volver a leer no cuenta.
+        val blind = object : NoteDrafts by drafts {
+            override fun load(note: String): NoteDraft? = null
+        }
+        assertFailsWith<IOException> { editing(disk, blind).keep(kept) }
+    }
+
     @Test
     fun `lo mío que ya estaba en la nota no se repite, aunque se siguiera escribiendo`() {
         // Se escribió la nota, la app murió antes de saberlo; otro equipo siguió, y aquí el borrador decía más.
