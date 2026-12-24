@@ -25,9 +25,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -65,10 +65,10 @@ fun HomeDrawer(
     onSource: (NoteSource) -> Unit,
     onSettings: () -> Unit,
 ) {
-    val counts by produceState<DrawerCounts?>(null, index) {
-        if (index != null) {
-            value = withContext(Dispatchers.Default) { DrawerCounts(index.folders(), index.tags(), index.inboxCount) }
-        }
+    var counts by remember { mutableStateOf<DrawerCounts?>(null) }
+    LaunchedEffect(index) {
+        if (index == null) return@LaunchedEffect
+        counts = withContext(Dispatchers.Default) { DrawerCounts(index.folders(), index.tags(), index.inboxCount) }
     }
     var open by rememberSaveable { mutableStateOf(listOf<String>()) }
     val source = (current as? Place.Notes)?.source
