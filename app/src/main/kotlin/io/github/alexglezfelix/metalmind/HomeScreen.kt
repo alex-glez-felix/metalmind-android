@@ -1,5 +1,6 @@
 package io.github.alexglezfelix.metalmind
 
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
@@ -49,11 +50,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.alexglezfelix.metalmind.core.HomeNotes
 import io.github.alexglezfelix.metalmind.core.HomeStack
+import io.github.alexglezfelix.metalmind.core.NewFile
 import io.github.alexglezfelix.metalmind.core.NoteSource
 import io.github.alexglezfelix.metalmind.core.PinnedNotes
 import io.github.alexglezfelix.metalmind.core.Place
 import io.github.alexglezfelix.metalmind.core.StartScreen
 import io.github.alexglezfelix.metalmind.core.VaultIndex
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -74,6 +77,7 @@ fun HomeScreen(
     settings: VaultSettings,
     homeRequests: Int,
     onCapture: (template: String?) -> Unit,
+    onNewTemplate: (name: String) -> Unit,
     onSearch: () -> Unit,
     onStartWithCapture: () -> Unit,
 ) {
@@ -101,6 +105,7 @@ fun HomeScreen(
             navigation = navigation,
             templatesFolder = { settings.templatesFolder },
             onCapture = { away.goInside(); onCapture(it) },
+            onNewTemplate = { away.goInside(); onNewTemplate(it) },
             onSearch = { away.goInside(); onSearch() },
             settingsScreen = { back -> SettingsScreen(settings, tree, onChangeFolder = { pickFolder(tree) }, onBack = back) },
         )
@@ -113,6 +118,7 @@ private fun VaultBrowser(
     navigation: MutableState<HomeStack>,
     templatesFolder: () -> String,
     onCapture: (template: String?) -> Unit,
+    onNewTemplate: (name: String) -> Unit,
     onSearch: () -> Unit,
     settingsScreen: @Composable (onBack: () -> Unit) -> Unit,
 ) {
@@ -164,6 +170,50 @@ private fun VaultBrowser(
                 onCapture(it)
             },
             onDismiss = { choosingTemplate = false },
+        )
+    }
+
+    // Lo que se crea desde el panel: un tag, que es su página, y una plantilla.
+    val context = LocalContext.current
+    var namingTag by rememberSaveable { mutableStateOf(false) }
+    var namingTemplate by rememberSaveable { mutableStateOf(false) }
+    val tagCreated = stringResource(R.string.tag_created)
+    val writeFailed = stringResource(R.string.error_write)
+    fun goToTag(name: String) {
+        namingTag = false
+        fromDrawer(HomeStack().goTo(NoteSource.Tagged(name)))
+    }
+    if (namingTag) {
+        val index = vault.index ?: VaultIndex.EMPTY
+        NewTagDialog(
+            index = index,
+            onCreate = { name ->
+                namingTag = false
+                scope.launch {
+                    val error = createTagPage(context, tree, index.tagsFolder, name)
+                    if (error != null) {
+                        drawer.close()
+                        snackbar.showSnackbar(writeFailed.format(error), duration = SnackbarDuration.Long)
+                    } else {
+                        vault.refresh()
+                        goToTag(name)
+                        snackbar.showSnackbar(tagCreated.format(name))
+                    }
+                }
+            },
+            onGo = ::goToTag,
+            onDismiss = { namingTag = false },
+        )
+    }
+    if (namingTemplate) {
+        NewTemplateDialog(
+            index = vault.index ?: VaultIndex.EMPTY,
+            folder = templatesFolder(),
+            onDone = {
+                namingTemplate = false
+                onNewTemplate(it)
+            },
+            onDismiss = { namingTemplate = false },
         )
     }
 
@@ -232,6 +282,13 @@ private fun VaultBrowser(
                 current = stack.list,
                 onHome = { fromDrawer(HomeStack()) },
                 onSource = { fromDrawer(HomeStack().goTo(it)) },
+                onNewTag = { namingTag = true },
+                templatesFolder = templatesFolder(),
+                onTemplate = {
+                    scope.launch { drawer.close() }
+                    onCapture(it)
+                },
+                onNewTemplate = { namingTemplate = true },
                 onSettings = { fromDrawer(stack.open(Place.Settings)) },
             )
         },
@@ -249,6 +306,22 @@ private fun VaultBrowser(
         } else {
             ListPane(Modifier)
         }
+    }
+}
+
+/**
+ * Crea la página vacía de un tag, como el escritorio. Si justo apareció, el tag
+ * ya existe, que es lo que se quería. Devuelve por qué no se pudo, o `null`.
+ */
+private suspend fun createTagPage(context: Context, tree: Uri, folder: String, name: String): String? = withContext(Dispatchers.IO) {
+    try {
+        NewFile.create(SafNoteFolder(context.contentResolver, tree).subfolder(folder), name, "")
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // IOException, o lo que relance el proveedor de la carpeta.
+        e.message ?: e.javaClass.simpleName
     }
 }
 

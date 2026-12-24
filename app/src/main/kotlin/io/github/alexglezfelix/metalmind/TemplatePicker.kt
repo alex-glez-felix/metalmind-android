@@ -50,8 +50,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.alexglezfelix.metalmind.core.NewFile
 import io.github.alexglezfelix.metalmind.core.NoteTemplate
 import io.github.alexglezfelix.metalmind.core.NoteTitle
+import io.github.alexglezfelix.metalmind.core.TagName
 import io.github.alexglezfelix.metalmind.core.VaultIndex
 
 /** El + de Inicio: tocarlo abre la captura vacía; mantenerlo pulsado, las plantillas. */
@@ -145,25 +147,75 @@ fun NoteNameDialog(template: String, index: VaultIndex, onDone: (String) -> Unit
         label = stringResource(R.string.note_name),
         action = stringResource(R.string.use_template),
         initial = "",
-        problem = { text ->
-            when (NoteTitle.problem(NoteTitle.clean(text), index)) {
-                null -> null
-                // Todavía no se escribe nada: no es un error, solo no se puede seguir.
-                NoteTitle.Problem.Empty -> ""
-                NoteTitle.Problem.Hidden -> stringResource(R.string.name_hidden)
-                NoteTitle.Problem.Characters -> stringResource(R.string.name_characters, NoteTitle.FORBIDDEN.toList().joinToString(" "))
-                NoteTitle.Problem.TooLong -> stringResource(R.string.name_too_long)
-                NoteTitle.Problem.Taken -> stringResource(R.string.name_taken)
-            }
-        },
+        check = { nameCheck(NoteTitle.problem(NoteTitle.clean(it), index), R.string.name_taken) },
+        onDone = { onDone(NoteTitle.clean(it)) },
+        onDismiss = onDismiss,
+    )
+}
+
+/** Pide el nombre de una plantilla nueva. */
+@Composable
+fun NewTemplateDialog(index: VaultIndex, folder: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+    TextPrompt(
+        title = stringResource(R.string.template_new),
+        label = stringResource(R.string.template_name),
+        action = stringResource(R.string.template_write),
+        initial = "",
+        check = { nameCheck(NoteTitle.problem(NoteTitle.clean(it), index, folder), R.string.template_taken) },
         onDone = { onDone(NoteTitle.clean(it)) },
         onDismiss = onDismiss,
     )
 }
 
 /**
- * Un diálogo con un solo campo y el teclado arriba. [problem] dice por qué no
- * vale lo escrito (vacío: sin explicarlo), y entonces no se puede seguir.
+ * Pide el nombre de un tag nuevo. Si ya existe, con otras mayúsculas o como
+ * alias, lo dice y el botón lleva a él ([onGo]).
+ */
+@Composable
+fun NewTagDialog(index: VaultIndex, onCreate: (String) -> Unit, onGo: (String) -> Unit, onDismiss: () -> Unit) {
+    fun name(text: String) = text.trim().removePrefix("#")
+    TextPrompt(
+        title = stringResource(R.string.tag_new),
+        label = stringResource(R.string.tag_name),
+        action = stringResource(R.string.create),
+        initial = "",
+        capitalization = KeyboardCapitalization.None,
+        check = { text ->
+            val name = name(text)
+            val known = remember(name, index) { if (name.isEmpty()) null else index.knownTag(name) }
+            when {
+                name.isEmpty() -> PromptCheck(enabled = false)
+                !TagName.isValid(name) -> PromptCheck(enabled = false, stringResource(R.string.tag_invalid))
+                known == null ->
+                    PromptCheck(enabled = true, if (NewFile.reservedInWindows(name)) stringResource(R.string.tag_windows) else null)
+                TagName.key(known) == TagName.key(name) ->
+                    PromptCheck(enabled = true, stringResource(R.string.tag_exists, known), stringResource(R.string.tag_go, known))
+                else -> PromptCheck(enabled = true, stringResource(R.string.tag_is_alias, name, known), stringResource(R.string.tag_go, known))
+            }
+        },
+        onDone = { text -> index.knownTag(name(text))?.let(onGo) ?: onCreate(name(text)) },
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun nameCheck(problem: NoteTitle.Problem?, taken: Int): PromptCheck = when (problem) {
+    null -> PromptCheck(enabled = true)
+    // Todavía no se escribe nada: no es un error, solo no se puede seguir.
+    NoteTitle.Problem.Empty -> PromptCheck(enabled = false)
+    NoteTitle.Problem.Hidden -> PromptCheck(enabled = false, stringResource(R.string.name_hidden))
+    NoteTitle.Problem.Characters ->
+        PromptCheck(enabled = false, stringResource(R.string.name_characters, NoteTitle.FORBIDDEN.toList().joinToString(" ")))
+    NoteTitle.Problem.TooLong -> PromptCheck(enabled = false, stringResource(R.string.name_too_long))
+    NoteTitle.Problem.Taken -> PromptCheck(enabled = false, stringResource(taken))
+}
+
+/** Si se puede seguir con lo escrito, qué hay que decir y, si cambia, qué hace el botón. */
+class PromptCheck(val enabled: Boolean, val message: String? = null, val action: String? = null)
+
+/**
+ * Un diálogo con un solo campo y el teclado arriba. [check] dice, con cada
+ * tecla, si se puede seguir con lo escrito.
  */
 @Composable
 fun TextPrompt(
@@ -171,7 +223,7 @@ fun TextPrompt(
     label: String,
     action: String,
     initial: String,
-    problem: @Composable (String) -> String?,
+    check: @Composable (String) -> PromptCheck,
     onDone: (String) -> Unit,
     onDismiss: () -> Unit,
     capitalization: KeyboardCapitalization = KeyboardCapitalization.Sentences,
@@ -181,7 +233,7 @@ fun TextPrompt(
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val wrong = problem(field.text)
+    val checked = check(field.text)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -191,15 +243,15 @@ fun TextPrompt(
                 onValueChange = { field = it },
                 label = { Text(label) },
                 singleLine = true,
-                isError = !wrong.isNullOrEmpty(),
-                supportingText = if (wrong.isNullOrEmpty()) null else ({ Text(wrong) }),
+                isError = !checked.enabled && checked.message != null,
+                supportingText = checked.message?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(capitalization = capitalization, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (wrong == null) onDone(field.text) }),
+                keyboardActions = KeyboardActions(onDone = { if (checked.enabled) onDone(field.text) }),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         },
         confirmButton = {
-            TextButton(onClick = { onDone(field.text) }, enabled = wrong == null) { Text(action) }
+            TextButton(onClick = { onDone(field.text) }, enabled = checked.enabled) { Text(checked.action ?: action) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )

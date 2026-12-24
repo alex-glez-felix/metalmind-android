@@ -5,10 +5,11 @@ import io.github.alexglezfelix.metalmind.core.Writing
 
 /**
  * Lo escrito en la captura y todavía sin guardar, en la app. Desde que la
- * captura se abre encima de Inicio, Atrás la cierra: sin esto se perdería.
+ * captura se abre encima de Inicio, Atrás la cierra: sin esto se perdería. El
+ * de una plantilla nueva ([ofTemplate]) va aparte: no es una nota.
  */
-class CaptureDraft(context: Context) {
-    private val prefs = context.getSharedPreferences("captura", Context.MODE_PRIVATE)
+class CaptureDraft(context: Context, ofTemplate: Boolean = false) {
+    private val prefs = context.getSharedPreferences(if (ofTemplate) "plantilla" else "captura", Context.MODE_PRIVATE)
 
     fun load() = Writing(prefs.getString(KEY, null).orEmpty(), prefs.getString(KEY_NAME, null))
 

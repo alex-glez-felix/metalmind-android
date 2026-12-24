@@ -31,7 +31,8 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
   - **Buzón**: las notas sin tags, como en Metalmind. Las páginas de tag (`tags/<nombre>.md`) no cuentan.
   - **Todas las notas**.
   - **Carpetas**, plegables. El número y la lista incluyen las subcarpetas. Las que no tienen notas (`recordings/`, por ejemplo) no salen.
-  - **Tags**, de los que están en más notas a los que menos, con las mismas reglas que las [sugerencias](#tags).
+  - **Tags**, de los que están en más notas a los que menos, con las mismas reglas que las [sugerencias](#tags). El **+** crea uno.
+  - **Plantillas**: tocar una empieza una nota con ella, y el **+** escribe una [plantilla nueva](#plantillas).
   - Tocar el encabezado de **Carpetas** o de **Tags** pliega la sección entera. La app recuerda cómo quedaron.
   - **Ajustes**: la carpeta del vault, la de [plantillas](#plantillas), los [colores](#colores), el [texto](#texto-y-el-archivo-del-vault) y qué se ve **al abrir la app** desde su icono, *Inicio* o *Captura*.
 - **Atrás** deshace el camino: de la nota a la lista de donde vino, de ahí a Inicio, y de Inicio afuera. Los `[[links]]` y `#tags` de una nota se deshacen uno a uno.
@@ -61,6 +62,8 @@ Los códigos de formato son los de [Metalmind](https://github.com/alex-glez-feli
 
 La carpeta se cambia en **Ajustes** → **Plantillas**: si en el escritorio cambiaste `templates_folder`, pon la misma, porque esa configuración no se sincroniza. Si en la app elegiste una subcarpeta del vault, las plantillas tienen que estar dentro de ella. Por ahora las plantillas también salen como notas en las listas y los conteos, igual que en el escritorio.
 
+**Escribir una plantilla nueva**: en el panel lateral, el **+** de *Plantillas*. Pide el nombre y abre la pantalla de la captura, con *Nombre*, *Fecha* y *Hora* sobre el teclado para poner `{{title}}`, `{{date}}` y `{{time}}` donde está el cursor. Se guarda en la carpeta de plantillas, que se crea si falta; si ya hay una con ese nombre, avisa y no la pisa. Cambiar una que ya existe se hace en el escritorio.
+
 La nota del día y la plantilla que pide la página de un tag no están en el teléfono.
 
 ### Tags
@@ -68,6 +71,8 @@ La nota del día y la plantilla que pide la página de un tag no están en el te
 Sin tags, la nota cae al buzón. Para ponerle uno, escribe `#`: sobre el teclado aparecen los tags del vault, de los que están en más notas a los que menos, filtrados por lo que vas escribiendo (`#ru` → `#Rust`). Tocar uno escribe su forma más usada en el vault, así no nacen variantes (`#rust` y `#Rust` son el mismo tag).
 
 Los tags salen de los `.md` de la carpeta elegida y sus subcarpetas, con las reglas de Metalmind: `#tag` al inicio de línea o tras un espacio (fuera de código y comentarios) y `tags:` del frontmatter. Para que estén todos, elige la raíz del vault. La primera vez se leen todas las notas; después la app guarda lo leído en su caché (nunca en el vault) y solo relee las que cambiaron.
+
+**Crear un tag** antes de usarlo: en el panel lateral, el **+** de *Tags*. Crea su página, `tags/<nombre>.md`, vacía como la crea el escritorio, y desde entonces el tag sale en el panel y en las sugerencias aunque no lo lleve ninguna nota. Si ya existe, con otras mayúsculas o como alias de otro, lo dice y lleva a él. Las páginas van en `tags_folder` de `.metalmind/config.yaml` si el vault la tiene (el escritorio todavía no lee esa clave: usa siempre `tags/`).
 
 ### Links
 
@@ -282,7 +287,7 @@ Con git funciona igual: elige la carpeta del clon (por ejemplo, la de Termux o l
 
 ## Desarrollo
 
-- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), las plantillas (`NoteTemplate`, `DateFormat`, `NoteTitle`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
+- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), las plantillas (`NoteTemplate`, `DateFormat`, `NoteTitle`), crear tags y plantillas sin pisar (`NewFile`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, dónde está la carpeta en `ChosenFolder`, el temporal y su rescate en `LocalRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
 - `app/`: la app, Jetpack Compose. Lee y escribe en la carpeta con el Storage Access Framework. Cuándo hay dos paneles y cómo se mueven las flechas por la lista están en `Panes`, con tests JVM: `./gradlew :app:testDebugUnitTest`.
 
 - Editar notas que ya existen (`NoteEditor`, `NoteWriter` y `FileEditJournal` en `core`, `SafNoteFiles` en `app`): está escrito y probado, pero **ninguna pantalla lo usa todavía**. El porqué y el plan, en [docs/edicion.md](docs/edicion.md). `NoteWriterDeviceTest` lo prueba en el almacenamiento de verdad, con el shell reemplazando y borrando la nota en medio: necesita un dispositivo con la carpeta ya elegida en la app; sin ella, se salta.

@@ -188,6 +188,26 @@
     <string name="settings_templates_label">Dentro de la carpeta del vault</string>
     <string name="settings_templates_explain">Si en el escritorio cambiaste templates_folder, pon aquí la misma. Esa configuración no se sincroniza.</string>
     <string name="settings_templates_wrong">Tiene que ser una carpeta del vault, como plantillas o meta/plantillas.</string>
+    <string name="template_new">Plantilla nueva</string>
+    <string name="template_name">Nombre de la plantilla</string>
+    <string name="template_write">Escribirla</string>
+    <string name="template_taken">Ya hay una plantilla con ese nombre.</string>
+    <string name="template_saved">Plantilla guardada: %1$s</string>
+    <string name="template_placeholder">Escribe la plantilla…</string>
+    <string name="change_name">Cambiar nombre</string>
+    <string name="variable_title">Nombre</string>
+    <string name="variable_date">Fecha</string>
+    <string name="variable_time">Hora</string>
+    <!-- Tags nuevos -->
+    <string name="tag_new">Tag nuevo</string>
+    <string name="tag_name">Nombre del tag</string>
+    <string name="tag_invalid">Un tag lleva letras, números, _ y -, sin espacios.</string>
+    <string name="tag_exists">Ya existe #%1$s.</string>
+    <string name="tag_is_alias">%1$s es otro nombre de #%2$s.</string>
+    <string name="tag_windows">Windows no admite un archivo con ese nombre: su página no se sincronizará ahí.</string>
+    <string name="tag_go">Ver #%1$s</string>
+    <string name="tag_created">Tag creado: #%1$s</string>
+    <string name="create">Crear</string>
     <string name="cancel">Cancelar</string>
     <string name="close">Cerrar</string>
 </resources>

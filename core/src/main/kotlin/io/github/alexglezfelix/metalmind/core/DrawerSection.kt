@@ -4,6 +4,7 @@ package io.github.alexglezfelix.metalmind.core
 enum class DrawerSection(private val key: String) {
     Folders("carpetas"),
     Tags("tags"),
+    Templates("plantillas"),
     ;
 
     companion object {

@@ -52,7 +52,11 @@ class HomeNotes(val pinned: List<NoteRow>, val recent: List<NoteRow>)
  * primera pasada las lee todas. Se guarda con [write] en la caché de la app,
  * nunca en el vault.
  */
-class VaultIndex private constructor(private val files: Map<String, Entry>) {
+class VaultIndex private constructor(
+    private val files: Map<String, Entry>,
+    /** La carpeta de las páginas de tag (05-tags §7). */
+    val tagsFolder: String = TAG_PAGES,
+) {
     /** Lo de una nota: su texto y cuántas veces aparece cada forma escrita de tag (en NFC). */
     private class Entry(
         val modified: Long,
@@ -67,14 +71,49 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
         val tagKeys: Set<String> by lazy { forms.keys.mapTo(HashSet(), TagName::key) }
 
         val excerpt: Lazy<String> = lazy { NoteExcerpt.of(text, NoteSearch.title(path)) }
+    }
 
-        /**
-         * Sin tags, y sin ser la página de un tag (`tags/<nombre>.md`, sin
-         * subcarpetas): esas no son del buzón (05-tags §7).
-         */
-        val inInbox: Boolean
-            get() = forms.isEmpty() &&
-                !(path.substringBeforeLast('/', "") == TAG_PAGES && TagName.isValid(NoteSearch.title(path)))
+    /** El tag del que es página la nota de [path] (`tags/<nombre>.md`, sin subcarpetas), o `null`. */
+    private fun pageOf(path: String): String? {
+        if (path.substringBeforeLast('/', "") != tagsFolder) return null
+        return TagName.nfc(NoteSearch.title(path)).takeIf(TagName::isValid)
+    }
+
+    /** Sin tags, y sin ser la página de un tag: esas no son del buzón. */
+    private fun inInbox(entry: Entry) = entry.forms.isEmpty() && pageOf(entry.path) == null
+
+    /** La página de cada tag, por su clave. Con dos de la misma, vale la primera en orden de bytes. */
+    private val pages: Map<String, Entry> by lazy {
+        val found = LinkedHashMap<String, Entry>()
+        for (entry in files.values.sortedWith(compareBy(TagName.byteOrder) { it.path })) {
+            pageOf(entry.path)?.let { found.putIfAbsent(TagName.key(it), entry) }
+        }
+        found
+    }
+
+    /**
+     * De qué tag es otro nombre cada alias que aplica, por sus claves: no el que
+     * tiene página propia ni el que declaran varias (05-tags §7).
+     */
+    private val aliasOf: Map<String, String> by lazy {
+        val owners = HashMap<String, MutableSet<String>>()
+        for ((tag, page) in pages) {
+            for (alias in TagScanner.aliases(page.text)) {
+                val key = TagName.key(alias)
+                if (key !in pages) owners.getOrPut(key, ::HashSet) += tag
+            }
+        }
+        owners.filterValues { it.size == 1 }.mapValues { it.value.single() }
+    }
+
+    /**
+     * El tag que ya se llama [name], con otras mayúsculas o como alias suyo,
+     * escrito como se muestra; `null` si no hay ninguno.
+     */
+    fun knownTag(name: String): String? {
+        val key = TagName.key(name)
+        val tag = aliasOf[key] ?: key
+        return tags.firstOrNull { it.key == tag }?.name
     }
 
     private class Tag(val notes: Int, val name: String, val key: String)
@@ -108,7 +147,14 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
     private val tags: List<Tag> by lazy {
         val notes = HashMap<String, Int>()
         val forms = HashMap<String, HashMap<String, Int>>()
+        // Un tag con página existe aunque ninguna nota lo lleve, y el nombre de su
+        // página cuenta como una forma más. Lo que diga la página no suma.
+        for ((key, page) in pages) {
+            notes[key] = 0
+            forms.getOrPut(key, ::HashMap).merge(pageOf(page.path)!!, 1, Int::plus)
+        }
         for (entry in files.values) {
+            if (pageOf(entry.path) != null) continue
             val keys = HashSet<String>()
             for ((form, count) in entry.forms) {
                 val key = TagName.key(form)
@@ -147,7 +193,7 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
     /** El árbol de carpetas con notas. */
     fun folders(): Folder = FolderTree.of(files.values.map { it.path })
 
-    val inboxCount: Int get() = files.values.count { it.inInbox }
+    val inboxCount: Int get() = files.values.count(::inInbox)
 
     /** Todas las notas, de la más reciente a la más vieja; con la misma fecha, por ruta. */
     private val newestFirst: List<Map.Entry<String, Entry>> by lazy {
@@ -163,8 +209,8 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
     /** Las notas de [source], la más reciente primero. */
     fun notes(source: NoteSource): List<NoteRow> {
         val matches: (Entry) -> Boolean = when (source) {
-            NoteSource.Inbox -> { note -> note.inInbox }
-            is NoteSource.Tagged -> TagName.key(source.name).let { key -> { note -> key in note.tagKeys } }
+            NoteSource.Inbox -> ::inInbox
+            is NoteSource.Tagged -> TagName.key(source.name).let { key -> { note -> key in note.tagKeys && pageOf(note.path) == null } }
             is NoteSource.InFolder ->
                 if (source.path.isEmpty()) ({ true }) else ({ note -> note.path.startsWith("${source.path}/") })
         }
@@ -340,8 +386,11 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
      * las nuevas o cambiadas se leen con [read] (`null` si no se pudo: se
      * vuelve a intentar la próxima vez) y las que ya no están se olvidan.
      */
-    fun refresh(listing: List<NoteFile>, read: (NoteFile) -> String?): VaultIndex {
-        var changed = listing.size != files.size
+    fun refresh(listing: List<NoteFile>, read: (NoteFile) -> String?): VaultIndex = refresh(listing, tagsFolder, read)
+
+    /** Lo mismo, con las páginas de tag en [tagsFolder]. */
+    fun refresh(listing: List<NoteFile>, tagsFolder: String, read: (NoteFile) -> String?): VaultIndex {
+        var changed = listing.size != files.size || tagsFolder != this.tagsFolder
         val next = HashMap<String, Entry>(listing.size)
         for (file in listing) {
             val old = files[file.id]
@@ -355,7 +404,7 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
             for (tag in TagScanner.tags(text)) forms.merge(tag, 1, Int::plus)
             next[file.id] = Entry(file.modified, file.size, file.path, text, forms)
         }
-        return if (changed) VaultIndex(next) else this
+        return if (changed) VaultIndex(next, tagsFolder) else this
     }
 
     fun write(output: OutputStream) {
@@ -387,8 +436,8 @@ class VaultIndex private constructor(private val files: Map<String, Entry>) {
         /** Más que el límite de lo que se lee de una nota: un largo mayor es basura. */
         private const val MAX_TEXT_BYTES = 8 * 1024 * 1024
 
-        /** La carpeta de las páginas de tag de Metalmind (`tags_folder` por defecto). */
-        private const val TAG_PAGES = "tags"
+        /** `tags_folder` si el vault no dice otra. */
+        const val TAG_PAGES = "tags"
 
         val EMPTY = VaultIndex(emptyMap())
 

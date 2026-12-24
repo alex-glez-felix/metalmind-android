@@ -51,7 +51,10 @@ fun SettingsScreen(settings: VaultSettings, tree: Uri, onChangeFolder: () -> Uni
             label = stringResource(R.string.settings_templates_label),
             action = stringResource(R.string.save),
             initial = templates,
-            problem = { if (NoteTemplate.folder(it) == null) stringResource(R.string.settings_templates_wrong) else null },
+            check = {
+                if (NoteTemplate.folder(it) != null) PromptCheck(enabled = true)
+                else PromptCheck(enabled = false, stringResource(R.string.settings_templates_wrong))
+            },
             onDone = {
                 NoteTemplate.folder(it)?.let { folder ->
                     settings.templatesFolder = folder

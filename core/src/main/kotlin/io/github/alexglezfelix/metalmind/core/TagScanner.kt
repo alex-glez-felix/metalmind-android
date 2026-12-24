@@ -47,23 +47,30 @@ object TagScanner {
     /** Lee `tags:` del frontmatter, si hay, y devuelve dónde empieza el cuerpo. */
     private fun frontmatter(text: String, out: MutableList<String>): Int {
         val split = Frontmatter.split(text) ?: return Frontmatter.bodyStart(text)
-        readTags(split.yaml, out)
+        for (value in values(split.yaml, "tags")) {
+            val name = value.removePrefix("#")
+            if (TagName.isValid(name)) out += name
+        }
         return split.body
     }
 
-    private fun readTags(yaml: String, out: MutableList<String>) {
+    /** Los `aliases:` que declara la página de un tag (05-tags §7), como están escritos y sin `#`. */
+    fun aliases(page: String): List<String> =
+        Frontmatter.split(page)?.let { values(it.yaml, "aliases") }.orEmpty().map { it.removePrefix("#") }.filter(TagName::isValid)
+
+    /** El valor de una clave del primer nivel que es un solo texto, o `null`. */
+    fun text(yaml: String, key: String): String? = values(yaml, key).singleOrNull()
+
+    /** Los valores de una clave del primer nivel: una lista o un solo texto. */
+    private fun values(yaml: String, key: String): List<String> {
         val lines = yaml.split('\n').map { it.trimEnd('\r') }
-        val at = lines.indexOfFirst { it.startsWith("tags:") }
-        if (at < 0) return
-        val rest = withoutComment(lines[at].removePrefix("tags:")).trim()
-        val values = when {
+        val at = lines.indexOfFirst { it.startsWith("$key:") }
+        if (at < 0) return emptyList()
+        val rest = withoutComment(lines[at].removePrefix("$key:")).trim()
+        return when {
             rest.startsWith("[") -> flowList(lines.drop(at).joinToString("\n").substringAfter('['))
             rest.isEmpty() -> blockList(lines.drop(at + 1))
             else -> listOfNotNull(scalar(rest))
-        }
-        for (value in values) {
-            val name = value.removePrefix("#")
-            if (TagName.isValid(name)) out += name
         }
     }
 

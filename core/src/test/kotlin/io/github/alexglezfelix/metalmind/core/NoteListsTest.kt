@@ -64,7 +64,8 @@ class NoteListsTest {
     fun `las notas de un tag son tantas como su conteo`() {
         for (tag in vault.tags()) assertEquals(tag.notes, vault.notes(NoteSource.Tagged(tag.name)).size, tag.name)
         assertEquals(listOf("proyectos/rust/gpui.md", "vieja.md"), paths(vault.notes(NoteSource.Tagged("RUST"))))
-        assertEquals(TagSuggestion("Rust", 2), vault.tags().first())
+        // Una nota dice `Rust` y otra `rust`: desempata el nombre de su página.
+        assertEquals(TagSuggestion("rust", 2), vault.tags().first())
     }
 
     @Test
