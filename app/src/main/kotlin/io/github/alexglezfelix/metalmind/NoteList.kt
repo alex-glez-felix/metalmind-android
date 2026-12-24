@@ -110,7 +110,7 @@ private fun NotesTitle(place: Place, notes: HomeNotes) {
     )
 }
 
-/** El título de una parte de una lista, también en el panel lateral. */
+/** El título de una parte de una lista, también en Ajustes. */
 @Composable
 fun SectionTitle(text: String) {
     Text(

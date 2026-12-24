@@ -31,6 +31,7 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
   - **Todas las notas**.
   - **Carpetas**, plegables. El número y la lista incluyen las subcarpetas. Las que no tienen notas (`recordings/`, por ejemplo) no salen.
   - **Tags**, de los que están en más notas a los que menos, con las mismas reglas que las [sugerencias](#tags).
+  - Tocar el encabezado de **Carpetas** o de **Tags** pliega la sección entera. La app recuerda cómo quedaron.
   - **Ajustes**: la carpeta del vault y qué se ve **al abrir la app** desde su icono, *Inicio* o *Captura*.
 - **Atrás** deshace el camino: de la nota a la lista de donde vino, de ahí a Inicio, y de Inicio afuera. Los `[[links]]` y `#tags` de una nota se deshacen uno a uno.
 
