@@ -90,6 +90,7 @@ fun NewNoteButton(onCapture: () -> Unit, onTemplates: () -> Unit) {
 fun TemplateSheet(index: VaultIndex?, reading: Boolean, folder: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val templates = remember(index, folder) { index?.let { NoteTemplate.list(it, folder) }.orEmpty() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        SheetBars()
         SectionTitle(stringResource(R.string.templates))
         LazyColumn(Modifier.fillMaxWidth()) {
             items(templates, key = { it.id }) { template ->

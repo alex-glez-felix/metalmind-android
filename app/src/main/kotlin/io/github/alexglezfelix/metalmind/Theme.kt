@@ -1,6 +1,8 @@
 package io.github.alexglezfelix.metalmind
 
 import android.app.Activity
+import android.view.View
+import android.view.Window
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
@@ -19,9 +21,28 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+
+private fun barIcons(window: Window, view: View, dark: Boolean) {
+    val bars = WindowCompat.getInsetsController(window, view)
+    bars.isAppearanceLightStatusBars = !dark
+    bars.isAppearanceLightNavigationBars = !dark
+}
+
+/**
+ * Dentro de una hoja (`ModalBottomSheet`), que tiene su propia ventana: Material
+ * pone los iconos de las barras según el teléfono, y con un tema oscuro y el
+ * teléfono en claro la hora no se vería.
+ */
+@Composable
+fun SheetBars() {
+    val view = LocalView.current
+    val dark = LocalLook.current.dark
+    SideEffect { (view.parent as? DialogWindowProvider)?.let { barIcons(it.window, view, dark) } }
+}
 
 /** Los colores y las letras de toda la app, según Ajustes y el archivo del vault (ver [Appearance]). */
 @Composable
@@ -43,9 +64,7 @@ fun MetalmindTheme(content: @Composable () -> Unit) {
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
-        val bars = WindowCompat.getInsetsController(window, view)
-        bars.isAppearanceLightStatusBars = !look.dark
-        bars.isAppearanceLightNavigationBars = !look.dark
+        barIcons(window, view, look.dark)
     }
     val letters = (state.fontSize.value ?: Appearance.FONT_SIZE) / Appearance.FONT_SIZE
     val typography = remember(letters) { Typography().times(letters) }
