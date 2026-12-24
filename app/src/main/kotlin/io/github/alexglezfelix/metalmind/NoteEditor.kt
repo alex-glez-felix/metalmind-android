@@ -110,9 +110,10 @@ fun rememberNoteEditorState(uri: String?): NoteEditorState {
     LaunchedEffect(state, wanted) {
         val asked = wanted
         if (uri == null || asked?.note != uri) return@LaunchedEffect
-        Editing.wanted.value = null
         state.open(context, uri) { 0 }
         if (asked.resolve) Editing.resolving.value = uri
+        // Al final: al cambiar, esto se cancela.
+        Editing.wanted.value = null
     }
     val scope = rememberCoroutineScope()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {

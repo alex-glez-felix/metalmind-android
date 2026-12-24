@@ -160,6 +160,13 @@ object Editing {
         sessions[session.note] = session
     }
 
+    /** Cierra el editor que la enseñe, sin guardar: lo suyo ya se resolvió en otro lado. */
+    internal fun close(session: EditorSession) {
+        session.owner = null
+        tell(session.note, null)
+        release(session)
+    }
+
     /** Ya no la enseña nadie. Si solo la pantalla tenía lo escrito, se queda. */
     internal fun release(session: EditorSession) {
         if (session.owner == null && !session.onlyHere && sessions[session.note] === session) sessions -= session.note
@@ -176,9 +183,12 @@ object Editing {
     internal val notices: StateFlow<List<Notice>> = pendingNotices.asStateFlow()
 
     internal fun tell(note: String, result: EditorResult?, name: String? = null) {
-        if (result == null || result is EditorResult.Saved && result.joined == null) return
-        // De cada nota, lo último; salvo una mezcla, que todavía se puede separar.
-        pendingNotices.update { all -> all.filterNot { it.note == note && it.result !is EditorResult.Saved } + Notice(note, result, name) }
+        val fine = result == null || result is EditorResult.Saved && result.joined == null
+        // De cada nota, lo último: lo que no se pudo guardar antes ya no importa. Una mezcla todavía se puede separar.
+        pendingNotices.update { all ->
+            val left = all.filterNot { it.note == note && it.result !is EditorResult.Saved }
+            if (result == null || fine) left else left + Notice(note, result, name)
+        }
     }
 
     internal fun told(notice: Notice) = pendingNotices.update { it - notice }
@@ -251,10 +261,9 @@ class EditorSession(private val editing: NoteEditing, draft: NoteDraft, unsaved:
     private suspend fun keepNow() {
         if (!dirty) return
         val text = field.text
-        if (unchanged(text)) {
-            safe = text
-            return
-        }
+        if (unchanged(text)) safe = text
+        // Ya está en la nota o en el borrador.
+        if (text == safe) return
         val draft = draft(text)
         val left = withContext(NonCancellable + Editing.disk) {
             try {
