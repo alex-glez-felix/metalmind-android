@@ -236,7 +236,10 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
         writer.move(from, to)
         appender.move(from, to)
         val draft = load(from) ?: return
-        put(NoteDraft(to, draft.base, draft.text, draft.cursor, draft.ask))
+        // Si una vez anterior se cortó a la mitad, esto ya pudo llegar a la nota.
+        val moved = NoteDraft(to, draft.base, draft.text, draft.cursor, draft.ask)
+        val rebase = writer.read(to)?.let { counted(moved, moved.text, it) }
+        if (rebase == null || NoteLines.of(rebase.to)?.text != moved.text) put(rebase?.apply(moved) ?: moved)
         forget(from)
     }
 

@@ -61,6 +61,22 @@ class NoteMoveTest {
     }
 
     @Test
+    fun `si el cambio de carpeta se cortó a la mitad, lo que ya se guardó no se repite`() {
+        val disk = Disk().apply { text = "a\n" }
+        val editing = editing(disk)
+        val written = NoteDraft(OLD, "a\n".toByteArray(), "a\nescrito\n", 0)
+        editing.keep(written)
+        editing.move(OLD, NOTE)
+        assertIs<EditorResult.Saved>(editing.save(assertNotNull(editing.draft(NOTE))))
+        // El de la dirección de antes no se pudo borrar aquella vez.
+        editing.keep(written)
+        editing.move(OLD, NOTE)
+        assertNull(editing.draft(OLD))
+        assertNull(editing.draft(NOTE))
+        assertEquals("a\nescrito\n", disk.text)
+    }
+
+    @Test
     fun `guardar aparte puede fallar con lo que lance el proveedor, no solo con IOException`() {
         // Quien lo llame tiene que atraparlo: en la app, `access` lo vuelve IOException.
         val folder = object : NoteFolder {
