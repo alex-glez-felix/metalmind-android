@@ -3,6 +3,7 @@ package io.github.alexglezfelix.metalmind
 import android.os.Build
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -39,6 +40,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -77,6 +79,9 @@ fun NoteScreen(
     modifier: Modifier = Modifier,
 ) {
     val document = note?.let { rememberDocument(it.text) }
+    val scheme = MaterialTheme.colorScheme
+    val colors = remember(scheme) { NoteColors(scheme) }
+    val formulas = rememberFormulas(document, colors.text.toArgb())
     val links = rememberBacklinks(vault.index, note?.id)
     val list = rememberLazyListState()
     val pieces = remember(document) { document?.let { notePieces(it.blocks) }.orEmpty() }
@@ -133,18 +138,21 @@ fun NoteScreen(
             return@Scaffold
         }
         // Sin la nota armada no hay lista: vacía, olvidaría por dónde iba.
-        if (document == null) return@Scaffold
-        NoteBody(
-            pieces = pieces,
-            tags = remember(note.text) { frontmatterTags(note.text) },
-            list = list,
-            text = rememberNoteText(onTag, followLink, snackbar),
-            images = remember(vault.images, note.path) { NoteImages(vault.images, note.path) },
-            links = links,
-            onTag = onTag,
-            onOpen = onOpen,
-            modifier = Modifier.padding(padding),
-        )
+        if (document == null || formulas == null) return@Scaffold
+        BoxWithConstraints(Modifier.padding(padding)) {
+            val width = constraints.maxWidth - with(LocalDensity.current) { (MARGIN * 2).roundToPx() }
+            val text = rememberNoteText(colors, width, formulas, onTag, followLink, snackbar)
+            NoteBody(
+                pieces = pieces,
+                tags = remember(note.text) { frontmatterTags(note.text) },
+                list = list,
+                text = text,
+                images = remember(vault.images, note.path) { NoteImages(vault.images, note.path) },
+                links = links,
+                onTag = onTag,
+                onOpen = onOpen,
+            )
+        }
     }
 }
 
@@ -160,7 +168,14 @@ private fun rememberDocument(text: String): NoteDocument? {
 }
 
 @Composable
-private fun rememberNoteText(onTag: (String) -> Unit, onLink: (String) -> Unit, snackbar: SnackbarHostState): NoteTextStyle {
+private fun rememberNoteText(
+    colors: NoteColors,
+    width: Int,
+    formulas: Formulas,
+    onTag: (String) -> Unit,
+    onLink: (String) -> Unit,
+    snackbar: SnackbarHostState,
+): NoteTextStyle {
     // El texto se arma una vez por nota; los toques llaman siempre a lo último.
     val tag by rememberUpdatedState(onTag)
     val link by rememberUpdatedState(onLink)
@@ -173,8 +188,6 @@ private fun rememberNoteText(onTag: (String) -> Unit, onLink: (String) -> Unit, 
             scope.launch { snackbar.showSnackbar(noApp.format(target)) }
         }
     }
-    val scheme = MaterialTheme.colorScheme
-    val colors = remember(scheme) { NoteColors(scheme) }
     val clipboard = LocalClipboardManager.current
     val copied = stringResource(R.string.copied)
     val copy by rememberUpdatedState<(String) -> Unit> { code ->
@@ -184,8 +197,8 @@ private fun rememberNoteText(onTag: (String) -> Unit, onLink: (String) -> Unit, 
     }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    return remember(colors, measurer, density) {
-        NoteTextStyle(colors, NoteActions({ tag(it) }, { link(it) }, { url(it) }, { copy(it) }), measurer, density)
+    return remember(colors, width, formulas, measurer, density) {
+        NoteTextStyle(colors, NoteActions({ tag(it) }, { link(it) }, { url(it) }, { copy(it) }), width, formulas, measurer, density)
     }
 }
 
@@ -199,13 +212,12 @@ private fun NoteBody(
     links: List<Backlink>?,
     onTag: (String) -> Unit,
     onOpen: (String) -> Unit,
-    modifier: Modifier,
 ) {
     val clipboard = LocalClipboardManager.current
     val noteClipboard = remember(clipboard) { NoteClipboard(clipboard) }
     CompositionLocalProvider(LocalClipboardManager provides noteClipboard) {
-        SelectionContainer(modifier.fillMaxSize()) {
-            LazyColumn(state = list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), modifier = Modifier.fillMaxSize()) {
+        SelectionContainer(Modifier.fillMaxSize()) {
+            LazyColumn(state = list, contentPadding = PaddingValues(horizontal = MARGIN, vertical = 8.dp), modifier = Modifier.fillMaxSize()) {
                 // Siempre está, aunque no haya tags: los bloques empiezan en el elemento 1.
                 item(contentType = "tags") { DisableSelection { NoteTags(tags, onTag) } }
                 items(pieces.size, contentType = { pieces[it].block::class }) { NoteBlock(pieces, it, text, images) }
@@ -231,6 +243,8 @@ private fun frontmatterTags(text: String): List<String> {
     val split = Frontmatter.split(text) ?: return emptyList()
     return TagScanner.tags(text.substring(0, split.body)).distinct()
 }
+
+private val MARGIN = 16.dp
 
 /** Lo que se arma sin que se note en el hilo principal: unas pocas páginas. */
 private const val IMMEDIATE_CHARS = 8_000

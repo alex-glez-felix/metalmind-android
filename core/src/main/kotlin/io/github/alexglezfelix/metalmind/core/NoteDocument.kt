@@ -103,7 +103,12 @@ sealed interface Block {
     ) : Block
 
     /** Una fórmula `$$…$$` en sus propias líneas; [latex] sin los `$$`. */
-    data class Math(val latex: String, override val frame: Frame) : Block
+    data class Math(val latex: String, override val frame: Frame) : Block {
+        /** La misma fórmula como texto, para seleccionarla y copiarla con sus `$$`. */
+        val rich: RichText get() = "$$$latex$$".let { RichText(it, listOf(MathSpan(0, it.length, latex, display = true))) }
+
+        val span: MathSpan get() = rich.spans.single() as MathSpan
+    }
 
     /**
      * Una imagen del vault; [target] como lo resuelve [VaultFiles.resolve], y
@@ -140,6 +145,20 @@ class NoteDocument(val blocks: List<Block>) {
     }
 
     private fun letters(s: String) = NoteSearch.fold(TagName.nfc(s)).filter { it.isLetterOrDigit() }
+
+    /** Las fórmulas, para componerlas todas antes de mostrar la nota. */
+    val formulas: List<MathSpan> = blocks.flatMap { block ->
+        when (block) {
+            is Block.Paragraphs -> formulas(block.rich)
+            is Block.Heading -> formulas(block.rich)
+            is Block.CalloutTitle -> formulas(block.rich)
+            is Block.Table -> (block.header + block.rows.flatten()).flatMap(::formulas)
+            is Block.Math -> listOf(block.span)
+            is Block.Code, is Block.Image, is Block.Rule -> emptyList()
+        }
+    }
+
+    private fun formulas(rich: RichText) = rich.spans.filterIsInstance<MathSpan>()
 
     /** Un renglón de texto corrido, sin viñeta, con sus [spans]; [item] si es de una lista. */
     class Line(val text: String, val spans: List<Span>, val item: Boolean)

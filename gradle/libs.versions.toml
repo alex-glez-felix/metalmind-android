@@ -5,6 +5,7 @@ composeBom = "2024.12.01"
 activityCompose = "1.9.3"
 junit = "5.11.3"
 coroutines = "1.9.0"
+ratex = "0.1.16"
 androidxTestRunner = "1.6.2"
 androidxTestJunit = "1.2.1"
 
@@ -19,6 +20,7 @@ kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-c
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestJunit" }
+ratex-android = { module = "io.github.erweixin:ratex-android", version.ref = "ratex" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }

@@ -3,6 +3,7 @@ package io.github.alexglezfelix.metalmind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
@@ -33,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -90,13 +93,15 @@ fun NoteBlock(pieces: List<NotePiece>, index: Int, text: NoteTextStyle, images: 
         ) {
             val quoted = quotes.isNotEmpty() && quotes.last().callout == null
             val color = if (quoted) text.colors.muted else text.colors.text
+            val margins = QUOTE_STEP * quotes.size + end + if (block.frame.level > 0) indent else 0.dp
+            val room = text.width - with(LocalDensity.current) { margins.roundToPx() }
             when (block) {
-                is Block.Paragraphs -> RichBlock(block.rich, body.copy(color = color), text)
-                is Block.Heading -> RichBlock(block.rich, headingStyle(block.level).copy(color = color), text)
-                is Block.CalloutTitle -> CalloutTitle(block, body, text)
+                is Block.Paragraphs -> RichBlock(block.rich, body.copy(color = color), text, room)
+                is Block.Heading -> RichBlock(block.rich, headingStyle(block.level).copy(color = color), text, room)
+                is Block.CalloutTitle -> CalloutTitle(block, body, text, room)
                 is Block.Image -> NoteImage(block, images, text.colors)
                 is Block.Code -> CodeBlock(piece, text)
-                is Block.Math -> MathSource(block.latex, text)
+                is Block.Math -> FormulaBlock(block, body.copy(color = color), text)
                 is Block.Table -> NoteTable(block.header, block.rows.subList(piece.from, piece.to), block.aligns, text)
                 is Block.Rule -> HorizontalDivider(Modifier.padding(vertical = 8.dp), color = text.colors.muted)
             }
@@ -105,13 +110,13 @@ fun NoteBlock(pieces: List<NotePiece>, index: Int, text: NoteTextStyle, images: 
 }
 
 @Composable
-private fun RichBlock(rich: RichText, style: TextStyle, text: NoteTextStyle) {
-    val content = remember(rich, style, text) { text.annotate(rich, style) }
-    Text(content, style = style, inlineContent = text.inline)
+private fun RichBlock(rich: RichText, style: TextStyle, text: NoteTextStyle, room: Int) {
+    val content = remember(rich, style, text, room) { text.annotate(rich, style, room) }
+    Text(content.text, style = style, inlineContent = content.inline)
 }
 
 @Composable
-private fun CalloutTitle(block: Block.CalloutTitle, body: TextStyle, text: NoteTextStyle) {
+private fun CalloutTitle(block: Block.CalloutTitle, body: TextStyle, text: NoteTextStyle, room: Int) {
     val look = CalloutLook.of(block.kind)
     val color = look.color(text.colors.dark)
     Row {
@@ -120,7 +125,7 @@ private fun CalloutTitle(block: Block.CalloutTitle, body: TextStyle, text: NoteT
             val line = with(LocalDensity.current) { body.lineHeight.toDp() }
             Icon(look.icon, contentDescription = null, tint = color, modifier = Modifier.height(line).padding(end = 8.dp).width(line * 0.8f))
         }
-        RichBlock(block.rich, body.copy(color = color, fontWeight = FontWeight.Bold), text)
+        RichBlock(block.rich, body.copy(color = color, fontWeight = FontWeight.Bold), text, room)
     }
 }
 
@@ -136,10 +141,23 @@ private fun headingStyle(level: Int): TextStyle {
     return style.copy(fontWeight = FontWeight.Bold)
 }
 
-/** Una fórmula como está escrita. */
+/** Una fórmula en su propio bloque: centrada, o desplazable de lado si no cabe. Si no se pudo componer, como está escrita. */
 @Composable
-private fun MathSource(latex: String, text: NoteTextStyle) {
-    Text("$$\n$latex\n$$$LINE_SEPARATOR", style = monospace(), color = text.colors.muted)
+private fun FormulaBlock(block: Block.Math, style: TextStyle, text: NoteTextStyle) {
+    if (!text.composes(block.span)) {
+        Text(block.rich.text + LINE_SEPARATOR, style = monospace(), color = text.colors.muted)
+        return
+    }
+    val content = remember(block, style, text) { text.annotate(block.rich, style, room = Int.MAX_VALUE) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        Text(
+            content.text,
+            style = style.copy(textAlign = TextAlign.Center),
+            softWrap = false,
+            inlineContent = content.inline,
+            modifier = Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth),
+        )
+    }
 }
 
 @Composable

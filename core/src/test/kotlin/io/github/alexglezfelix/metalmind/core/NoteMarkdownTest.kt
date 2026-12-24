@@ -331,6 +331,14 @@ class NoteMarkdownTest {
     }
 
     @Test
+    fun `todas las fórmulas de la nota`() {
+        val md = "# T \$a\$\n\$b\$ y [\$c\$](x.md)\n\n\$\$\nd\n\$\$\n| \$e\$ |\n|---|\n| \$|f|\$ |\n> [!tip] \$g\$\n> \$\$h\$\$ i\n`\$no\$`"
+        val formulas = parse(md).formulas
+        assertEquals(listOf("a", "b", "c", "d", "e", "|f|", "g", "h"), formulas.map { it.latex })
+        assertEquals(listOf("d", "h"), formulas.filter { it.display }.map { it.latex })
+    }
+
+    @Test
     fun `una fórmula en bloque sin cerrar no se lleva la nota`() {
         assertEquals("\$\$\nx\nTítulo\nb", text("\$\$\nx\n# Título\n**b**"))
         assertEquals("\$\$\nx\nfuera", text("> \$\$\n> x\nfuera"))

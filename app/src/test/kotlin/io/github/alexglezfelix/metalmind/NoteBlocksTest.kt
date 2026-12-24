@@ -8,7 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class NoteBlocksTest {
-    private fun widths(viewport: Int, cap: Int, vararg natural: Int) = TableWidths.fit(natural, viewport, cap)
+    private fun widths(viewport: Int, cap: Int, vararg natural: Int) = TableWidths.fit(natural, viewport, IntArray(natural.size) { cap })
 
     @Test
     fun `una tabla que cabe mide lo suyo`() {

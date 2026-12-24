@@ -46,7 +46,13 @@ fun NoteTable(header: List<RichText>, rows: List<List<RichText>>, aligns: List<A
             val natural = IntArray(columns) { c ->
                 (c until cells.size step columns).maxOf { cells[it].maxIntrinsicWidth(Constraints.Infinity) }
             }
-            val widths = TableWidths.fit(natural, viewport, cap = minOf(MAX_COLUMN.roundToPx(), viewport * 3 / 4))
+            // Ninguna menos ancha que su palabra (o su fórmula) más larga, mientras quepa en la pantalla.
+            val cap = minOf(MAX_COLUMN.roundToPx(), viewport * 3 / 4)
+            val caps = IntArray(columns) { c ->
+                val word = (c until cells.size step columns).maxOf { cells[it].minIntrinsicWidth(Constraints.Infinity) }
+                maxOf(cap, minOf(word, viewport))
+            }
+            val widths = TableWidths.fit(natural, viewport, caps)
             val heights = IntArray(cells.size / columns) { r ->
                 (0 until columns).maxOf { c -> cells[r * columns + c].maxIntrinsicHeight(widths[c]) }
             }
@@ -82,11 +88,12 @@ private fun NoteRow(cells: List<RichText>, aligns: List<Align>, text: NoteTextSt
             },
         )
         val content = remember(cell, text, style) {
-            text.annotate(cell, style, if (end) LINE_SEPARATOR else CELL_SEPARATOR)
+            text.annotate(cell, style, separator = if (end) LINE_SEPARATOR else CELL_SEPARATOR)
         }
         Text(
-            content,
+            content.text,
             style = style,
+            inlineContent = content.inline,
             modifier = Modifier
                 .then(if (head) Modifier.background(text.colors.code) else Modifier)
                 .drawBehind {
@@ -107,11 +114,11 @@ private val MAX_COLUMN = 260.dp
 object TableWidths {
     /**
      * Cada columna con su ancho [natural] si caben en [viewport]. Si no, las
-     * anchas se quedan en [cap], y lo que sobre de la pantalla se les reparte.
+     * anchas se quedan en su tope de [caps], y lo que sobre de la pantalla se les reparte.
      */
-    fun fit(natural: IntArray, viewport: Int, cap: Int): IntArray {
+    fun fit(natural: IntArray, viewport: Int, caps: IntArray): IntArray {
         if (natural.sum() <= viewport) return natural
-        val widths = IntArray(natural.size) { minOf(natural[it], cap) }
+        val widths = IntArray(natural.size) { minOf(natural[it], caps[it]) }
         var spare = viewport - widths.sum()
         // De la que menos le falta a la que más: así ninguna recibe de más.
         val short = natural.indices.filter { natural[it] > widths[it] }.sortedBy { natural[it] - widths[it] }

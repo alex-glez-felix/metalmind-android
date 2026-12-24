@@ -109,6 +109,8 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui.tooling.preview)
+    // Las fórmulas: el motor que usa Metalmind en el escritorio, con sus fuentes. Sin red.
+    implementation(libs.ratex.android)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(kotlin("test"))

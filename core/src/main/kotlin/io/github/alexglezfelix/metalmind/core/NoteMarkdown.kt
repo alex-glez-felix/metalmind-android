@@ -838,7 +838,7 @@ object NoteMarkdown {
                 val before = spans.size
                 inline(open + 1, labelClose)
                 // El link entero lleva al destino: una URL dentro del texto no cuenta aparte.
-                spans.subList(before, spans.size).removeAll { it !is Styled }
+                spans.subList(before, spans.size).removeAll { it !is Styled && it !is MathSpan }
             }
             if (out.length > s) {
                 when {

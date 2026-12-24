@@ -79,14 +79,24 @@ Toca la lupa, en Inicio o en la captura (con teclado físico, `Ctrl+K`). Los res
 
 Se busca en lo que la app ya tiene en su caché (la misma de los tags, que ahora guarda también el texto), así que escribir no relee el vault: al abrir la búsqueda solo se releen las notas que cambiaron.
 
-Tocar un resultado abre la nota **solo para leer**, con el markdown renderizado como en la vista de lectura de Obsidian: encabezados, **negrita**, *cursiva*, ~~tachado~~, `==resaltado==`, código, listas (también de tareas, `☐`/`☑`), citas y callouts, y líneas horizontales; los comentarios `%% %%` no se ven. Las tablas, fórmulas y HTML se muestran tal cual. Cada línea de la nota es una línea en pantalla, como se escribió.
+Tocar un resultado abre la nota para [leerla](#leer-una-nota). Atrás, o `Esc`, vuelve a la nota anterior y luego a la búsqueda; `Ctrl+K` vuelve directo a la búsqueda.
 
+### Leer una nota
+
+Las notas se abren **solo para leer**, con el markdown renderizado como en la vista de lectura de Obsidian: encabezados, **negrita**, *cursiva*, ~~tachado~~, `==resaltado==`, código, listas, citas y líneas horizontales; los comentarios `%% %%` no se ven y el HTML se muestra tal cual. Cada línea de la nota es una línea en pantalla, como se escribió. Lo que está a medias (una tabla sin su separadora, una valla sin cerrar) se ve como está escrito.
+
+- **Tablas**: con la alineación de cada columna (`:--`, `:-:`, `--:`) y formato, links y `<br>` dentro de las celdas. Si no caben, se desplazan de lado. Son las mismas que reconoce Metalmind: un `|` escapado (`\|`) o dentro de código, de una fórmula o de un `[[link|alias]]` no separa celdas.
+- **Tareas**: una casilla marcada con lo que sea (`[x]`, `[-]`) cuenta como hecha, como en Obsidian. Aquí no se pueden marcar: la app no modifica notas.
+- **Citas y callouts**, anidados, con el color y el icono de cada tipo. Los plegables (`> [!note]-`) se ven abiertos.
+- **Código**: las líneas largas no se parten, se desplazan de lado. El botón lo copia entero.
+- **Imágenes** del vault: `![[foto.png]]`, `![[foto.png|300]]` (el ancho) y `![texto](fotos/foto.png)`. Se buscan por nombre o ruta, como los links, y desde la carpeta de la nota con `./` o `../`. En medio de un texto queda su nombre y la imagen va debajo del renglón. Las `svg` no se pueden mostrar, y las de internet (`![](https://…)`) son un link: la app no tiene red.
+- **Fórmulas** LaTeX, `$…$` en el texto y `$$…$$` en bloque, compuestas en el teléfono con [RaTeX](https://github.com/erweixin/RaTeX), el mismo motor que usa Metalmind. Las reglas también son las suyas: `$` no abre si lo sigue un espacio, ni cierra si lo precede un espacio o lo sigue un número, así que `$20 y $30` son precios. Una fórmula con un error se ve como está escrita.
+- **Índice** (el botón de la lista, arriba): los encabezados de la nota; tocar uno lleva a él. No sale si hay menos de dos. Un link a un título de la misma nota (`[[#Título]]`) también lleva a él.
+- **Quién la enlaza**: al final, las notas con algún link a esta y el renglón donde está. Tocar una la abre y Atrás vuelve al mismo sitio. Cuentan los mismos links que se pueden tocar, con las mismas reglas (los del frontmatter, no).
 - Un `#tag` busca las notas con ese tag.
 - Un `[[link]]` (o `[texto](otra-nota.md)`) abre la nota a la que apunta, por nombre o ruta, sin distinguir mayúsculas. Con alias (`[[nota|texto]]`) se ve el alias.
 - Los links a la web (`[texto](https://…)`, `<https://…>` o una URL suelta) se abren en el navegador.
-- El texto se puede seleccionar y copiar (sin las marcas de markdown).
-
-Atrás, o `Esc`, vuelve a la nota anterior y luego a la búsqueda; `Ctrl+K` vuelve directo a la búsqueda.
+- El texto se puede seleccionar y copiar (sin las marcas de markdown; una fórmula se copia como su LaTeX). Una selección no pasa de lo que cabe en pantalla: al alejarse de donde empieza, se pierde.
 
 ### Tablet y pantallas grandes
 
@@ -201,10 +211,12 @@ Con git funciona igual: elige la carpeta del clon (por ejemplo, la de Termux o l
 
 ## Desarrollo
 
-- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), el markdown de la vista de nota (`NoteMarkdown`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
+- `core/`: Kotlin puro, sin Android. Nombres de archivo, contenido y el "crear sin pisar", los tags, las listas de Inicio (`NoteExcerpt`, `RelativeDate`, `FolderTree`, `PinnedNotes`) y a dónde vuelve Atrás (`HomeStack`), los links (`LinkCompletion`), el formato (`Formatting`), el índice del vault (`VaultIndex`), la búsqueda (`NoteSearch`), la nota por bloques (`NoteMarkdown`, `NoteDocument`), quién la enlaza (`Backlinks`), las imágenes del vault (`VaultFiles`) y las notas de voz (`VoiceSession`, `VoiceRecorder`, `Transcript`, las grabaciones y su contrato en `AudioRecordings`, el ajuste `WhisperSetting`, la lista de modelos en `VoiceModels`). Tests JVM: `./gradlew :core:test`.
 - `app/`: la app, Jetpack Compose. Lee y escribe en la carpeta con el Storage Access Framework. Cuándo hay dos paneles y cómo se mueven las flechas por la lista están en `Panes`, con tests JVM: `./gradlew :app:testDebugUnitTest`.
 
 - `app/src/main/cpp/`: el puente JNI con whisper.cpp. CMake baja la versión fijada (con su SHA-256) y compila ggml con una variante por cada familia de CPU ARM (dotprod, fp16, i8mm, SVE…); al arrancar se carga la mejor que tenga el teléfono. El código nativo se compila en Release (`-O3`) también en el APK debug: sin optimizar, whisper va unas 30 veces más lento (en el emulador, 199 s contra 7 s para 24 s de audio). CI lo comprueba. Whisper usa un hilo por núcleo sin contar los pequeños (`TranscribeThreads`), nunca más que los núcleos disponibles: con un hilo de más, cada paso espera al que no tiene núcleo y tarda decenas de veces más. Hace falta el NDK (`ndk;27.3.13750724`) y CMake 3.31.6 del SDK; Gradle los instala si faltan y aceptaste las licencias. Solo `arm64-v8a` (teléfonos) y `x86_64` (emulador).
+
+- Las fórmulas las compone RaTeX (`io.github.erweixin:ratex-android`), código nativo con las fuentes de KaTeX: suma unos 4 MB al APK. Corre en su propio hilo, con pila de sobra. `FormulasDeviceTest` (en un emulador o un teléfono, `./gradlew connectedDebugAndroidTest`) comprueba que compone las mismas fórmulas que el escritorio y que ninguna rota cierra la app; CI no la corre.
 
 ### Probar la transcripción en el dispositivo
 
@@ -222,4 +234,4 @@ En logcat, `Whisper` dice cuántos hilos usa, si ggml está optimizado y qué in
 
 Sin esos archivos, `WhisperDeviceTest` se salta. `VoiceRecordingsDeviceTest` comprueba el m4a y, si la app ya tiene carpeta elegida, que el audio llegue a `recordings/` sin pisar otro y que, sin carpeta, espere en la app y pase después. El micrófono del emulador no recibe audio del anfitrión con PipeWire, por eso la prueba usa un WAV en lugar del micrófono; lo demás (VoiceSession, JNI, whisper) es lo mismo que en la app.
 
-Licencia: GPL-3.0. whisper.cpp y ggml son MIT; los modelos de Whisper, MIT (OpenAI).
+Licencia: GPL-3.0. whisper.cpp y ggml son MIT; los modelos de Whisper, MIT (OpenAI). RaTeX es MIT, y las fuentes de KaTeX que trae, SIL OFL 1.1.

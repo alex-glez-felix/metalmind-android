@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import io.github.alexglezfelix.metalmind.core.Indent
 import io.github.alexglezfelix.metalmind.core.MathSpan
 import io.github.alexglezfelix.metalmind.core.NoteLink
@@ -75,41 +74,63 @@ class NoteActions(
     val onCopy: (String) -> Unit,
 )
 
+/** Un texto listo para dibujarse, con las casillas y las fórmulas que van dentro de él. */
+class NoteText(val text: AnnotatedString, val inline: Map<String, InlineTextContent>)
+
 /** Lo que hace falta para armar el texto de una nota: no cambia mientras se lee. */
 class NoteTextStyle(
     val colors: NoteColors,
     val actions: NoteActions,
+    /** El ancho de la nota en píxeles, sin sus márgenes. */
+    val width: Int,
+    private val formulas: Formulas,
     private val measurer: TextMeasurer,
     private val density: Density,
 ) {
     private val linkStyle = TextLinkStyles(SpanStyle(color = colors.link))
     private val urlStyle = TextLinkStyles(SpanStyle(color = colors.link, textDecoration = TextDecoration.Underline))
-    private val markers = HashMap<Pair<String, TextUnit>, TextUnit>()
+    private val markers = HashMap<Pair<String, TextUnit>, Float>()
 
     /** El texto de un bloque, con un [separator] al final para que al copiar varios no se peguen. */
-    fun annotate(rich: RichText, style: TextStyle, separator: Char = LINE_SEPARATOR): AnnotatedString = buildAnnotatedString {
+    fun annotate(rich: RichText, style: TextStyle, room: Int = width, separator: Char = LINE_SEPARATOR): NoteText {
+        val indent = with(density) { style.fontSize.toPx() } * listIndentEm((rich.indents.maxOfOrNull { it.level } ?: -1) + 1)
+        val placed = rich.spans.filterIsInstance<MathSpan>().mapNotNull { span -> place(span, style, room - indent.toInt())?.let { span to it } }.toMap()
+        val inline = tasks + placed.map { (span, formula) -> formulaId(span) to formula.inline(density) }
+        return NoteText(annotate(rich, style, placed, separator), inline)
+    }
+
+    private fun place(span: MathSpan, style: TextStyle, room: Int): PlacedFormula? =
+        formulas[FormulaSource(span.latex, span.display)]?.let { PlacedFormula.of(it, with(density) { style.fontSize.toPx() }, room) }
+
+    /** Si [span] se pudo componer. */
+    fun composes(span: MathSpan) = FormulaSource(span.latex, span.display) in formulas
+
+    private fun formulaId(span: MathSpan) = "fórmula ${span.start}"
+
+    private fun annotate(rich: RichText, style: TextStyle, placed: Map<MathSpan, PlacedFormula>, separator: Char) = buildAnnotatedString {
         // Cada línea es un párrafo: un `\n` al final de un párrafo se dibuja como
         // un renglón vacío de más. En su lugar va U+2060, que no se ve ni agrega
         // renglón, y al copiar vuelve a ser `\n`.
-        val lined = rich.indents.isNotEmpty() || separator == LINE_SEPARATOR
+        val lined = rich.indents.isNotEmpty() || placed.isNotEmpty() || separator == LINE_SEPARATOR
         val text = if (lined) rich.text.replace('\n', LINE_SEPARATOR) else rich.text
         // Las casillas se dibujan: en algunas fuentes su carácter es un emoji.
         var at = 0
-        for (box in rich.spans.filterIsInstance<TaskBox>().sortedBy { it.start }) {
-            append(text, at, box.start)
-            appendInlineContent(if (box.checked) TASK_DONE else TASK, text.substring(box.start, box.end))
-            at = box.end
+        for (span in rich.spans.filter { it is TaskBox || it in placed }.sortedBy { it.start }) {
+            append(text, at, span.start)
+            val id = if (span is TaskBox) (if (span.checked) TASK_DONE else TASK) else formulaId(span as MathSpan)
+            appendInlineContent(id, text.substring(span.start, span.end))
+            at = span.end
         }
         append(text, at, text.length)
         append(separator)
-        if (lined) paragraphs(rich, style)
+        if (lined) paragraphs(rich, style, placed)
         for (span in rich.spans) {
             when (span) {
                 is Styled -> addStyle(spanStyle(span.style), span.start, span.end)
                 is TagSpan -> link("tag", linkStyle, span.start, span.end) { actions.onTag(span.name) }
                 is NoteLink -> link("link", linkStyle, span.start, span.end) { actions.onLink(span.target) }
                 is WebLink -> link("url", urlStyle, span.start, span.end) { actions.onUrl(span.url) }
-                is MathSpan -> addStyle(SpanStyle(fontFamily = FontFamily.Monospace), span.start, span.end)
+                is MathSpan -> if (span !in placed) addStyle(SpanStyle(fontFamily = FontFamily.Monospace), span.start, span.end)
                 is TaskBox -> Unit
             }
         }
@@ -118,13 +139,18 @@ class NoteTextStyle(
     private fun AnnotatedString.Builder.link(tag: String, style: TextLinkStyles, start: Int, end: Int, onClick: () -> Unit) =
         addLink(LinkAnnotation.Clickable(tag, style) { onClick() }, start, end)
 
-    private fun AnnotatedString.Builder.paragraphs(rich: RichText, style: TextStyle) {
+    private fun AnnotatedString.Builder.paragraphs(rich: RichText, style: TextStyle, placed: Map<MathSpan, PlacedFormula>) {
         val indents = rich.indents.associateBy { it.start }
         var start = 0
         while (true) {
             val newline = rich.text.indexOf('\n', start)
             val end = (if (newline < 0) rich.text.length else newline) + 1
-            addStyle(indents[start]?.let { paragraph(it, style) } ?: ParagraphStyle(), start, end)
+            val paragraph = indents[start]?.let { paragraph(it, style) } ?: ParagraphStyle()
+            // Un renglón mide lo que diga el estilo aunque algo no quepa: una
+            // fórmula alta separa los de su párrafo.
+            val tallest = placed.filterKeys { it.start in start until end }.maxOfOrNull { it.value.height } ?: 0f
+            val tall = with(density) { if (tallest > style.lineHeight.toPx()) tallest.toSp() else TextUnit.Unspecified }
+            addStyle(paragraph.copy(lineHeight = tall), start, end)
             if (newline < 0) break
             start = end
         }
@@ -132,23 +158,22 @@ class NoteTextStyle(
 
     /** Lo que sigue al ajustarse, y las demás líneas del elemento, empiezan donde su texto. */
     private fun paragraph(indent: Indent, style: TextStyle): ParagraphStyle {
-        val left = style.fontSize.value * listIndentEm(indent.level)
-        val text = left + markerWidth(indent.marker, style).value
+        val left = with(density) { style.fontSize.toPx() } * listIndentEm(indent.level)
+        val text = left + markerWidth(indent.marker, style)
         val first = if (indent.continued) text else left
-        return ParagraphStyle(textIndent = TextIndent(firstLine = first.sp, restLine = text.sp))
+        return with(density) { ParagraphStyle(textIndent = TextIndent(firstLine = first.toSp(), restLine = text.toSp())) }
     }
 
-    /** El ancho real de la viñeta: con un aproximado, el texto no queda alineado. */
-    private fun markerWidth(marker: String, style: TextStyle): TextUnit = markers.getOrPut(marker to style.fontSize) {
+    /** El ancho real de la viñeta en píxeles: con un aproximado, el texto no queda alineado. */
+    private fun markerWidth(marker: String, style: TextStyle): Float = markers.getOrPut(marker to style.fontSize) {
         val task = marker[0] == '☐' || marker[0] == '☑'
         // Un espacio duro mide lo mismo, pero al final de línea también cuenta.
         val text = (if (task) marker.substring(1) else marker).replace(' ', '\u00A0')
         val px = measurer.measure(text, style, maxLines = 1).size.width
-        with(density) { (px + if (task) style.fontSize.toPx() * TASK_EM else 0f).toSp() }
+        px + if (task) with(density) { style.fontSize.toPx() } * TASK_EM else 0f
     }
 
-    /** Lo que se dibuja dentro del texto. */
-    val inline: Map<String, InlineTextContent> = mapOf(TASK to taskBox(false), TASK_DONE to taskBox(true))
+    private val tasks: Map<String, InlineTextContent> = mapOf(TASK to taskBox(false), TASK_DONE to taskBox(true))
 
     private fun taskBox(checked: Boolean) = InlineTextContent(
         Placeholder(TASK_EM.em, TASK_EM.em, PlaceholderVerticalAlign.TextCenter),
