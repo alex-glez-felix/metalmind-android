@@ -114,8 +114,33 @@ sealed interface Block {
     data class Rule(override val frame: Frame) : Block
 }
 
+/** Un encabezado en el índice de la nota; [block] es su lugar en [NoteDocument.blocks]. */
+data class Heading(val level: Int, val text: String, val block: Int)
+
 /** Una nota lista para leer (ver [NoteMarkdown]). */
 class NoteDocument(val blocks: List<Block>) {
+    /** Los encabezados en orden, sin los de dentro de una cita. */
+    val headings: List<Heading> = blocks.mapIndexedNotNull { n, block ->
+        if (block is Block.Heading && block.frame.quotes.isEmpty()) Heading(block.level, block.rich.text, n) else null
+    }
+
+    /**
+     * El encabezado al que lleva un link a esta misma nota, `#Título` o
+     * `#Título#Subtítulo`. Solo cuentan las letras y los números, sin mayúsculas
+     * ni acentos: Obsidian quita la puntuación y otros escriben `#mi-título`.
+     */
+    fun heading(anchor: String): Heading? {
+        var found: Heading? = null
+        var rest = headings
+        for (part in anchor.split('#').map(::letters).filter { it.isNotEmpty() }) {
+            found = rest.firstOrNull { letters(it.text) == part } ?: return null
+            rest = rest.drop(rest.indexOf(found) + 1)
+        }
+        return found
+    }
+
+    private fun letters(s: String) = NoteSearch.fold(TagName.nfc(s)).filter { it.isLetterOrDigit() }
+
     /** Un renglón de texto corrido, sin viñeta, con sus [spans]; [item] si es de una lista. */
     class Line(val text: String, val spans: List<Span>, val item: Boolean)
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,10 +31,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -44,6 +48,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.alexglezfelix.metalmind.core.Frontmatter
+import io.github.alexglezfelix.metalmind.core.Heading
 import io.github.alexglezfelix.metalmind.core.IndexedNote
 import io.github.alexglezfelix.metalmind.core.NoteDocument
 import io.github.alexglezfelix.metalmind.core.NoteMarkdown
@@ -71,6 +76,29 @@ fun NoteScreen(
 ) {
     val document = note?.let { rememberDocument(it.text) }
     val list = rememberLazyListState()
+    val pieces = remember(document) { document?.let { notePieces(it.blocks) }.orEmpty() }
+    // Dónde está cada bloque en la lista, que empieza con los tags.
+    val places = remember(pieces) { pieceStarts(pieces).map { it + 1 } }
+    val scope = rememberCoroutineScope()
+    fun goTo(heading: Heading) {
+        scope.launch { list.scrollToItem(places[heading.block]) }
+    }
+    var outline by rememberSaveable { mutableStateOf(false) }
+    val headings = document?.headings.orEmpty()
+    if (outline && headings.isNotEmpty()) {
+        val top = list.firstVisibleItemIndex
+        NoteOutline(headings, headings.indexOfLast { places[it.block] <= top }, ::goTo, onClose = { outline = false })
+    }
+    val headingMissing = stringResource(R.string.heading_missing)
+    // `[[#Título]]` no sale de la nota; los demás links, sí.
+    val followLink: (String) -> Unit = { target ->
+        if (target.startsWith("#")) {
+            val heading = document?.heading(target)
+            if (heading != null) goTo(heading) else scope.launch { snackbar.showSnackbar(headingMissing.format(target.drop(1))) }
+        } else {
+            onLink(target)
+        }
+    }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -81,7 +109,14 @@ fun NoteScreen(
                     }
                 },
                 title = { Text(note?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                actions = actions,
+                actions = {
+                    if (headings.size > 1) {
+                        IconButton(onClick = { outline = true }) {
+                            Icon(Icons.AutoMirrored.Filled.List, contentDescription = stringResource(R.string.outline))
+                        }
+                    }
+                    actions()
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -97,10 +132,10 @@ fun NoteScreen(
         // Sin la nota armada no hay lista: vacía, olvidaría por dónde iba.
         if (document == null) return@Scaffold
         NoteBody(
-            document = document,
+            pieces = pieces,
             tags = remember(note.text) { frontmatterTags(note.text) },
             list = list,
-            text = rememberNoteText(onTag, onLink, snackbar),
+            text = rememberNoteText(onTag, followLink, snackbar),
             images = remember(vault.images, note.path) { NoteImages(vault.images, note.path) },
             onTag = onTag,
             modifier = Modifier.padding(padding),
@@ -151,7 +186,7 @@ private fun rememberNoteText(onTag: (String) -> Unit, onLink: (String) -> Unit, 
 
 @Composable
 private fun NoteBody(
-    document: NoteDocument,
+    pieces: List<NotePiece>,
     tags: List<String>,
     list: LazyListState,
     text: NoteTextStyle,
@@ -161,7 +196,6 @@ private fun NoteBody(
 ) {
     val clipboard = LocalClipboardManager.current
     val noteClipboard = remember(clipboard) { NoteClipboard(clipboard) }
-    val pieces = remember(document) { notePieces(document.blocks) }
     CompositionLocalProvider(LocalClipboardManager provides noteClipboard) {
         SelectionContainer(modifier.fillMaxSize()) {
             LazyColumn(state = list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), modifier = Modifier.fillMaxSize()) {

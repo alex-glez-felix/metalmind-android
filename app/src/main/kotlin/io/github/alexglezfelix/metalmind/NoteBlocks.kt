@@ -52,6 +52,9 @@ fun notePieces(blocks: List<Block>): List<NotePiece> = blocks.flatMap { block ->
     }
 }
 
+/** Por cada bloque, dónde empieza en [pieces]. */
+fun pieceStarts(pieces: List<NotePiece>): List<Int> = pieces.indices.filter { pieces[it].from == 0 }
+
 private fun pieces(block: Block, count: Int, chunk: Int): List<NotePiece> =
     if (count <= chunk) {
         listOf(NotePiece(block, 0, count))

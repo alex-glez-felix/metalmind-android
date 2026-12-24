@@ -41,6 +41,9 @@ class NoteBlocksTest {
         assertEquals(listOf(false, false, true), notePieces(code).map { it.last })
         val table = NoteMarkdown.parse("|a|\n|-|\n" + "|1|\n".repeat(41)).blocks
         assertEquals(listOf(0 to 40, 40 to 41), notePieces(table).map { it.from to it.to })
+        // Cada bloque se encuentra aunque los de antes vayan partidos.
+        val mixed = notePieces(code + table + NoteMarkdown.parse("# Fin").blocks)
+        assertEquals(listOf(0, 3, 5), pieceStarts(mixed))
         assertEquals(1, notePieces(NoteMarkdown.parse("|a|\n|-|").blocks).size)
         assertTrue(notePieces(NoteMarkdown.parse("texto").blocks).single().block is Block.Paragraphs)
     }

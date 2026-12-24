@@ -155,6 +155,25 @@ class NoteMarkdownTest {
     }
 
     @Test
+    fun `el índice de la nota`() {
+        val note = parse("texto\n# Uno **dos**\n### Tres [[x|link]]\n> # En cita\n\n```\n# código\n```\n## Uno\n### Tres link")
+        assertEquals(listOf("1 Uno dos", "3 Tres link", "2 Uno", "3 Tres link"), note.headings.map { "${it.level} ${it.text}" })
+        for (heading in note.headings) assertEquals(heading.text, (note.blocks[heading.block] as Block.Heading).rich.text)
+    }
+
+    @Test
+    fun `un link a un título de la misma nota`() {
+        val note = parse("# Qué es: esto\n## Ventajas\n# Otra cosa\n## Ventajas")
+        assertEquals(0, note.heading("#que es esto")?.block)
+        assertEquals(0, note.heading("#qué-es-esto")?.block)
+        assertEquals(1, note.heading("#Ventajas")?.block)
+        assertEquals(3, note.heading("#Otra cosa#Ventajas")?.block)
+        assertEquals(null, note.heading("#no está"))
+        assertEquals(null, note.heading("#"))
+        assertEquals(null, note.heading("#^bloque"))
+    }
+
+    @Test
     fun `citas y callouts`() {
         val md = "> dijo *algo*\n>> anidada\n> [!warning] Cuidado\n> con esto\n\n> [!tip]\nfuera"
         assertEquals("dijo algo\nanidada\nCuidado\ncon esto\nTip\nfuera", text(md))
@@ -213,7 +232,7 @@ class NoteMarkdownTest {
         assertEquals("la doc y nota y ancla", text(md))
         assertEquals(listOf("doc"), styled(md, TextStyle.Bold))
         assertEquals(
-            listOf("la doc -> https://ejemplo.org/a_(b)", "nota -> nota:carpeta/Otra nota.md"),
+            listOf("la doc -> https://ejemplo.org/a_(b)", "nota -> nota:carpeta/Otra nota.md", "ancla -> nota:#sec"),
             links(md),
         )
     }

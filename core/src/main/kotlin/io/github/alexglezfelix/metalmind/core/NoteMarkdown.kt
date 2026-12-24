@@ -843,7 +843,10 @@ object NoteMarkdown {
             if (out.length > s) {
                 when {
                     SCHEME.matchAt(destination, 0) != null -> if (!destination.startsWith("data:")) spans += WebLink(s, out.length, destination)
-                    destination.isNotEmpty() && !destination.startsWith("#") && !image ->
+                    // A un título de esta misma nota.
+                    destination.startsWith("#") && destination.length > 1 && !image ->
+                        spans += NoteLink(s, out.length, percentDecoded(destination))
+                    destination.isNotEmpty() && !image ->
                         noteTarget(destination)?.let { spans += NoteLink(s, out.length, it) }
                 }
             }
