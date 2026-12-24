@@ -8,9 +8,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -48,10 +50,12 @@ fun rememberFormulas(document: NoteDocument?, color: Int): Formulas? {
         document?.formulas?.mapTo(LinkedHashSet()) { FormulaSource(it.latex, it.display) }.orEmpty()
     }
     val context = LocalContext.current.applicationContext
-    val done by produceState<Pair<Set<FormulaSource>, Formulas>?>(null, sources, color) {
-        if (sources.isNotEmpty()) value = sources to FormulaEngine.compose(context, sources, color)
+    // Con otro color (al cambiar de tema) se ven las de antes hasta tener las nuevas.
+    var done by remember(sources) { mutableStateOf<Formulas?>(if (sources.isEmpty()) emptyMap() else null) }
+    LaunchedEffect(sources, color) {
+        if (sources.isNotEmpty()) done = FormulaEngine.compose(context, sources, color)
     }
-    return if (sources.isEmpty()) emptyMap() else done?.takeIf { it.first == sources }?.second
+    return done
 }
 
 /** RaTeX, el mismo motor de fórmulas que usa Metalmind en el escritorio: sin red ni WebView. */

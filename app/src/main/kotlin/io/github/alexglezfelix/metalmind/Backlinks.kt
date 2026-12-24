@@ -11,8 +11,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -37,9 +40,11 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun rememberBacklinks(index: VaultIndex?, id: String?): List<Backlink>? {
-    val links by produceState(id?.let { index?.knownBacklinks(it) }, index, id) {
-        if (index == null || id == null) return@produceState
-        value = index.knownBacklinks(id) ?: withContext(Dispatchers.Default) { index.backlinks(id) { ensureActive() } }
+    // Si el índice cambia, los de antes se siguen viendo hasta tener los nuevos.
+    var links by remember(id) { mutableStateOf(id?.let { index?.knownBacklinks(it) }) }
+    LaunchedEffect(index, id) {
+        if (index == null || id == null) return@LaunchedEffect
+        links = index.knownBacklinks(id) ?: withContext(Dispatchers.Default) { index.backlinks(id) { ensureActive() } }
     }
     return links
 }

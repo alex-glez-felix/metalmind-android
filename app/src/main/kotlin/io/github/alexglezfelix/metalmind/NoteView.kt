@@ -31,9 +31,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -91,11 +91,11 @@ fun NoteScreen(
     fun goTo(heading: Heading) {
         scope.launch { list.scrollToItem(places[heading.block]) }
     }
-    var outline by rememberSaveable { mutableStateOf(false) }
+    // Con el índice abierto, el encabezado de donde se iba (-1, antes del primero).
+    var outline by rememberSaveable { mutableStateOf<Int?>(null) }
     val headings = document?.headings.orEmpty()
-    if (outline && headings.isNotEmpty()) {
-        val top = list.firstVisibleItemIndex
-        NoteOutline(headings, headings.indexOfLast { places[it.block] <= top }, ::goTo, onClose = { outline = false })
+    outline?.let { current ->
+        if (headings.isNotEmpty()) NoteOutline(headings, current, ::goTo, onClose = { outline = null })
     }
     val headingMissing = stringResource(R.string.heading_missing)
     // `[[#Título]]` no sale de la nota; los demás links, sí.
@@ -119,7 +119,7 @@ fun NoteScreen(
                 title = { Text(note?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
                     if (headings.size > 1) {
-                        IconButton(onClick = { outline = true }) {
+                        IconButton(onClick = { outline = headings.indexOfLast { places[it.block] <= list.firstVisibleItemIndex } }) {
                             Icon(Icons.AutoMirrored.Filled.List, contentDescription = stringResource(R.string.outline))
                         }
                     }
@@ -159,12 +159,11 @@ fun NoteScreen(
 /** La nota en bloques. Una corta, enseguida; una larga, en otro hilo, y `null` mientras tanto. */
 @Composable
 private fun rememberDocument(text: String): NoteDocument? {
-    val short = text.length <= IMMEDIATE_CHARS
-    val now = remember(text) { if (short) NoteMarkdown.parse(text) else null }
-    val later by produceState<NoteDocument?>(null, text) {
-        if (!short) value = withContext(Dispatchers.Default) { NoteMarkdown.parse(text) }
+    var document by remember(text) { mutableStateOf(if (text.length <= IMMEDIATE_CHARS) NoteMarkdown.parse(text) else null) }
+    LaunchedEffect(text) {
+        if (document == null) document = withContext(Dispatchers.Default) { NoteMarkdown.parse(text) }
     }
-    return now ?: later
+    return document
 }
 
 @Composable
