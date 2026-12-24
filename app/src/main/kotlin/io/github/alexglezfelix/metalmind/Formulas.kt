@@ -132,21 +132,18 @@ class PlacedFormula private constructor(
     }
 
     companion object {
-        /** Las letras de KaTeX son más chicas que las de Android al mismo tamaño. */
-        private const val SCALE = 1.12f
-
         /** Hasta cuánto se encoge una fórmula en la línea para que quepa; más, ya no se lee. */
         private const val MIN_SHRINK = 0.6f
 
         /**
-         * [list] junto a un texto de [fontPx] píxeles, o `null` si no cabe en
+         * [list] junto a un texto de [fontPx] píxeles, [scale] veces más grande, o `null` si no cabe en
          * [room] ni encogida.
          */
-        fun of(list: DisplayList, fontPx: Float, room: Int): PlacedFormula? {
-            val natural = (list.width * fontPx * SCALE).toFloat()
+        fun of(list: DisplayList, fontPx: Float, scale: Float, room: Int): PlacedFormula? {
+            val natural = (list.width * fontPx * scale).toFloat()
             val shrink = if (natural <= room) 1f else room / natural
             if (shrink < MIN_SHRINK) return null
-            val renderer = RaTeXRenderer(list, fontPx * SCALE * shrink) { RaTeXFontLoader.getTypeface(it) }
+            val renderer = RaTeXRenderer(list, fontPx * scale * shrink) { RaTeXFontLoader.getTypeface(it) }
             // Compose centra el hueco en la altura de las letras. Con el mismo
             // sitio arriba y abajo de ese centro, la línea base queda en la del texto.
             val metrics = Paint().apply { typeface = Typeface.DEFAULT; textSize = fontPx }.fontMetrics

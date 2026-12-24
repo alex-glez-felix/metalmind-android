@@ -121,7 +121,7 @@ fun HomeDrawer(
             items(tags, key = { "tag:${it.name}" }) { tag ->
                 val target = NoteSource.Tagged(tag.name)
                 DrawerItem(tag.name, tag.notes, selected = source == target, onClick = { onSource(target) }) {
-                    Text("#", style = MaterialTheme.typography.titleMedium)
+                    Text("#", style = MaterialTheme.typography.titleMedium, color = LocalLook.current.tagMark)
                 }
             }
         }

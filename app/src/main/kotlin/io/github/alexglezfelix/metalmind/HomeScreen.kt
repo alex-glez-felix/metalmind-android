@@ -124,6 +124,7 @@ private fun VaultBrowser(
     val pinned by pins.paths.collectAsState()
     val lists = rememberNoteLists(tree, vault.index, pinned, stack.list)
     val snackbar = remember { SnackbarHostState() }
+    ThemeNotice(snackbar)
     val scope = rememberCoroutineScope()
     LeaveNotices(snackbar)
 

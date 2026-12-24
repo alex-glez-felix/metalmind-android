@@ -12,16 +12,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /** El color y el icono de un callout según su tipo, en las familias de Obsidian. Uno desconocido es una nota. */
-enum class CalloutLook(val icon: ImageVector?, private val light: Color, private val dark: Color) {
-    Note(Icons.Filled.Edit, Color(0xFF1565C0), Color(0xFF82B1FF)),
-    Info(Icons.Filled.Info, Color(0xFF1565C0), Color(0xFF82B1FF)),
-    Tip(Icons.Filled.Star, Color(0xFF00796B), Color(0xFF64D8CB)),
-    Abstract(Icons.AutoMirrored.Filled.List, Color(0xFF00796B), Color(0xFF64D8CB)),
-    Success(Icons.Filled.CheckCircle, Color(0xFF2E7D32), Color(0xFF81C784)),
-    Warning(Icons.Filled.Warning, Color(0xFFB25500), Color(0xFFFFB74D)),
-    Danger(Icons.Filled.Close, Color(0xFFC62828), Color(0xFFFF8A80)),
-    Example(Icons.AutoMirrored.Filled.List, Color(0xFF6A1B9A), Color(0xFFCE93D8)),
-    Quote(null, Color(0xFF616161), Color(0xFFBDBDBD)),
+enum class CalloutLook(
+    val icon: ImageVector?,
+    private val light: Color,
+    private val dark: Color,
+    /** Su color en un tema: el formato no tiene uno para callouts, y estos son los que más se les parecen. */
+    val key: String,
+) {
+    Note(Icons.Filled.Edit, Color(0xFF1565C0), Color(0xFF82B1FF), "roles.accent"),
+    Info(Icons.Filled.Info, Color(0xFF1565C0), Color(0xFF82B1FF), "roles.accent"),
+    Tip(Icons.Filled.Star, Color(0xFF00796B), Color(0xFF64D8CB), "ui.board_color_5"),
+    Abstract(Icons.AutoMirrored.Filled.List, Color(0xFF00796B), Color(0xFF64D8CB), "ui.board_color_5"),
+    Success(Icons.Filled.CheckCircle, Color(0xFF2E7D32), Color(0xFF81C784), "ui.board_color_4"),
+    Warning(Icons.Filled.Warning, Color(0xFFB25500), Color(0xFFFFB74D), "roles.warning"),
+    Danger(Icons.Filled.Close, Color(0xFFC62828), Color(0xFFFF8A80), "roles.danger"),
+    Example(Icons.AutoMirrored.Filled.List, Color(0xFF6A1B9A), Color(0xFFCE93D8), "ui.board_color_6"),
+    Quote(null, Color(0xFF616161), Color(0xFFBDBDBD), "roles.text_muted"),
     ;
 
     fun color(onDark: Boolean) = if (onDark) dark else light
@@ -41,3 +47,6 @@ enum class CalloutLook(val icon: ImageVector?, private val light: Color, private
         }
     }
 }
+
+/** Cuánto se tiñe el fondo de un callout con su color. */
+const val CALLOUT_TINT = 0.10f

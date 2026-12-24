@@ -95,7 +95,7 @@ private fun NoteRow(cells: List<RichText>, aligns: List<Align>, text: NoteTextSt
             style = style,
             inlineContent = content.inline,
             modifier = Modifier
-                .then(if (head) Modifier.background(text.colors.code) else Modifier)
+                .then(if (head) Modifier.background(text.colors.tableHead) else Modifier)
                 .drawBehind {
                     val stroke = 1.dp.toPx()
                     val (right, bottom) = size.width - stroke / 2 to size.height - stroke / 2

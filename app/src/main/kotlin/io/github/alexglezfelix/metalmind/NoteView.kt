@@ -79,8 +79,8 @@ fun NoteScreen(
     modifier: Modifier = Modifier,
 ) {
     val document = note?.let { rememberDocument(it.text) }
-    val scheme = MaterialTheme.colorScheme
-    val colors = remember(scheme) { NoteColors(scheme) }
+    val look = LocalLook.current
+    val colors = look.note
     val formulas = rememberFormulas(document, colors.text.toArgb())
     val links = rememberBacklinks(vault.index, note?.id)
     val list = rememberLazyListState()
@@ -141,7 +141,7 @@ fun NoteScreen(
         if (document == null || formulas == null) return@Scaffold
         BoxWithConstraints(Modifier.padding(padding)) {
             val width = constraints.maxWidth - with(LocalDensity.current) { (MARGIN * 2).roundToPx() }
-            val text = rememberNoteText(colors, width, formulas, onTag, followLink, snackbar)
+            val text = rememberNoteText(look, width, formulas, onTag, followLink, snackbar)
             NoteBody(
                 pieces = pieces,
                 tags = remember(note.text) { frontmatterTags(note.text) },
@@ -168,7 +168,7 @@ private fun rememberDocument(text: String): NoteDocument? {
 
 @Composable
 private fun rememberNoteText(
-    colors: NoteColors,
+    look: Look,
     width: Int,
     formulas: Formulas,
     onTag: (String) -> Unit,
@@ -196,8 +196,8 @@ private fun rememberNoteText(
     }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    return remember(colors, width, formulas, measurer, density) {
-        NoteTextStyle(colors, NoteActions({ tag(it) }, { link(it) }, { url(it) }, { copy(it) }), width, formulas, measurer, density)
+    return remember(look, width, formulas, measurer, density) {
+        NoteTextStyle(look.note, NoteActions({ tag(it) }, { link(it) }, { url(it) }, { copy(it) }), width, formulas, look.mathScale, measurer, density)
     }
 }
 
@@ -233,7 +233,7 @@ private fun NoteTags(tags: List<String>, onTag: (String) -> Unit) {
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (tag in tags) SuggestionChip(onClick = { onTag(tag) }, label = { Text("#$tag") })
+        for (tag in tags) SuggestionChip(onClick = { onTag(tag) }, label = { Text("#$tag", color = LocalLook.current.tagMark) })
     }
 }
 
