@@ -131,18 +131,18 @@ class TagPageEditTest {
         val editing = NoteEditing(writer, drafts, NoteAppender(writer, appends))
         val seen = TagPage.of("rust", rust)
         disk.text = rust + "Más.\n"
-        assertEquals(SaveResult.Saved, editing.changePage(NOTE, NoteEdit.PageFields(seen, listOf(named("azul")))))
+        assertEquals(SaveResult.Saved, editing.change(NOTE, NoteEdit.PageFields(seen, listOf(named("azul")))))
         assertEquals(rust.replace("rojo", "azul") + "Más.\n", disk.text)
-        assertEquals(SaveResult.Changed, editing.changePage(NOTE, NoteEdit.PageFields(seen, listOf(named("verde")))))
-        assertEquals(SaveResult.Saved, editing.changePage(NOTE, NoteEdit.PageFields(seen, listOf(PageChange.Icon(TagIcon.Emoji("🦀"))))))
+        assertEquals(SaveResult.Changed, editing.change(NOTE, NoteEdit.PageFields(seen, listOf(named("verde")))))
+        assertEquals(SaveResult.Saved, editing.change(NOTE, NoteEdit.PageFields(seen, listOf(PageChange.Icon(TagIcon.Emoji("🦀"))))))
         disk.text = "---\n{color: rojo}\n---\n"
-        assertEquals(EditResult.Reason.Frontmatter, assertIs<SaveResult.NotEditable>(editing.changePage(NOTE, NoteEdit.PageFields(seen, listOf(named("verde"))))).reason)
+        assertEquals(EditResult.Reason.Frontmatter, assertIs<SaveResult.NotEditable>(editing.change(NOTE, NoteEdit.PageFields(seen, listOf(named("verde"))))).reason)
         disk.text = null
-        assertEquals(SaveResult.Gone, editing.changePage(NOTE, NoteEdit.PageFields(seen, listOf(named("verde")))))
+        assertEquals(SaveResult.Gone, editing.change(NOTE, NoteEdit.PageFields(seen, listOf(named("verde")))))
         // Lo que se editaba en la página no se pierde: se junta después.
         disk.text = rust
         editing.keep(NoteDraft(NOTE, rust.toByteArray(), rust + "escrito\n", 0))
-        assertEquals(SaveResult.Saved, editing.changePage(NOTE, NoteEdit.PageFields(seen, listOf(named("azul")))))
+        assertEquals(SaveResult.Saved, editing.change(NOTE, NoteEdit.PageFields(seen, listOf(named("azul")))))
         assertIs<EditorResult.Saved>(editing.save(assertNotNull(drafts.load(NOTE))))
         assertEquals(rust.replace("rojo", "azul") + "escrito\n", disk.text)
     }
@@ -160,7 +160,7 @@ class TagPageEditTest {
                     override fun save(note: String, text: String) = Unit
                 }))
             }
-            runCatching { editing().changePage(NOTE, NoteEdit.PageFields(TagPage.of("", rust), listOf(named("un-color-mucho-más-largo")))) }
+            runCatching { editing().change(NOTE, NoteEdit.PageFields(TagPage.of("", rust), listOf(named("un-color-mucho-más-largo")))) }
             val reached = disk.steps > at
             disk.before = {}
             editing().recover { true }

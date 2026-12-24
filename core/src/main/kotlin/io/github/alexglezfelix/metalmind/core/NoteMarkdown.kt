@@ -73,6 +73,12 @@ object NoteMarkdown {
             ends = to.toIntArray()
         }
 
+        /** Cuántos renglones hay antes del cuerpo. */
+        private val above = src.substring(0, starts[0]).count { it == '\n' }
+
+        /** El renglón de la nota que empieza en [at]. El primero puede empezar antes que el cuerpo, con un BOM. */
+        private fun lineOf(at: Int): Int = above + starts.binarySearch(maxOf(at, starts[0]))
+
         /** Las citas abiertas y, para cada una (y para fuera de todas), sus listas abiertas. */
         private val quotes = ArrayList<Quote>()
         private val lists = arrayListOf(ArrayList<Item>())
@@ -91,8 +97,7 @@ object NoteMarkdown {
             var i = 0
             while (i < starts.size) i = line(i)
             flush()
-            val above = src.substring(0, starts[0]).count { it == '\n' }
-            return NoteDocument(blocks, firstLines.map { it + above }, above + starts.size)
+            return NoteDocument(blocks, firstLines.map { it + above }, above + starts.size, src)
         }
 
         // --- Bloques ---
@@ -318,7 +323,11 @@ object NoteMarkdown {
                 done = marker == "☑ "
                 out.append(marker)
                 styled(lineStart, out.length, TextStyle.Marker)
-                if (task.isNotEmpty()) spans += TaskBox(lineStart, lineStart + 1, done)
+                if (task.isNotEmpty()) {
+                    val mark = from + item.groups[3]!!.range.first + 1
+                    val begins = src.lastIndexOf('\n', mark - 1) + 1
+                    spans += TaskBox(lineStart, lineStart + 1, done, lineOf(begins), mark - begins)
+                }
                 indent = Indent(lineStart, 0, open.size, marker)
                 at = from + item.range.last + 1
             } else {

@@ -40,6 +40,13 @@ sealed interface NoteEdit {
      */
     class PageFields(val seen: TagPage, val changes: List<PageChange>) : NoteEdit
 
+    /**
+     * Marcar o desmarcar la casilla de [box]. Solo en la nota que se vio,
+     * [seen] (el texto de [VaultIndex]): en otra, el mismo renglón puede ser
+     * otra casilla, aunque diga lo mismo.
+     */
+    class Check(val seen: String, val box: TaskMark) : NoteEdit
+
     /** Que la nota vuelva a ser [note], si todavía es [seen]. */
     class Restore(val seen: NoteVersion, val note: ByteArray) : NoteEdit
 }
@@ -52,6 +59,22 @@ sealed interface NoteEdit {
  */
 class Rewrite(val base: ByteArray, val text: String, val answers: Answers? = null, val ask: Boolean = false) : NoteEdit {
     class Answers(val seen: NoteVersion, val choices: List<MergeChoice>)
+}
+
+/** Una casilla en el texto de una nota: el renglón y la columna de su marca, y si ahora está marcada. */
+data class TaskMark(val line: Int, val column: Int, val checked: Boolean) {
+    /** [text] con la marca cambiada, y nada más; `null` si ahí no hay una casilla así. */
+    fun toggle(text: String): String? {
+        var start = 0
+        repeat(line) { start = text.indexOf('\n', start).let { if (it < 0) return null else it + 1 } }
+        val at = start + column
+        val end = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+        // Antes de la marca solo hay `>`, sangría y viñeta: las columnas son las mismas con cualquier acento.
+        if (at !in 1 until end || text[at - 1] != '[') return null
+        val after = at + Character.charCount(text.codePointAt(at))
+        if (after >= end || text[after] != ']' || (text[at] != ' ') != checked) return null
+        return text.replaceRange(at, after, if (checked) " " else "x")
+    }
 }
 
 sealed interface EditResult {
@@ -99,6 +122,11 @@ object NoteEditor {
             is NoteEdit.ReplaceLine -> {
                 if (NoteVersion.of(note) != edit.seen) return EditResult.Changed
                 replaceLine(note, edit.line, edit.new)
+            }
+            is NoteEdit.Check -> {
+                val text = String(note, Charsets.UTF_8)
+                if (TagName.nfc(text) != edit.seen) return EditResult.Changed
+                edit.box.toggle(text)?.toByteArray() ?: return EditResult.Changed
             }
             is NoteEdit.PageFields -> {
                 // Con su BOM y sus saltos: se cambia el texto tal cual y vuelve a los mismos bytes.

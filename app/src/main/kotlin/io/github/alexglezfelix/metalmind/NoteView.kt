@@ -62,6 +62,7 @@ import io.github.alexglezfelix.metalmind.core.NoteDocument
 import io.github.alexglezfelix.metalmind.core.NoteMarkdown
 import io.github.alexglezfelix.metalmind.core.TagScanner
 import io.github.alexglezfelix.metalmind.core.TagSuggestion
+import io.github.alexglezfelix.metalmind.core.TaskBox
 import io.github.alexglezfelix.metalmind.core.VaultIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -121,6 +122,8 @@ fun NoteScreen(
     val editor = rememberNoteEditorState(uri)
     val append = rememberAppendState(uri)
     var explaining by rememberSaveable { mutableStateOf(false) }
+    val tasks = remember(note?.id) { TaskToggles(document?.source.orEmpty()) }
+    remember(tasks, document) { document?.let { tasks.read(it.source) } }
     if (explaining) {
         EditingOffDialog(
             onSettings = {
@@ -256,7 +259,16 @@ fun NoteScreen(
         if (editor.opening) LinearProgressIndicator(Modifier.padding(padding).fillMaxWidth())
         BoxWithConstraints(Modifier.padding(padding)) {
             val width = constraints.maxWidth - with(LocalDensity.current) { (LocalReading.current.padding * 2).roundToPx() }
-            val text = rememberNoteText(look, tagColors, width, formulas, onTag, followLink, snackbar)
+            val text = rememberNoteText(look, tagColors, width, formulas, onTag, followLink, snackbar, tasks) { box ->
+                if (uri == null) {
+                    explaining = true
+                } else {
+                    tasks.toggle(context, uri, box) { problem ->
+                        vault.refresh()
+                        if (problem != null) scope.launch { snackbar.showSnackbar(problem, duration = SnackbarDuration.Long) }
+                    }
+                }
+            }
             NoteBody(
                 pieces = pieces,
                 tags = remember(note.text, vault.index) { frontmatterTags(note.text).map { vault.index?.tag(it) ?: TagSuggestion(it, 0) } },
@@ -333,10 +345,13 @@ private fun rememberNoteText(
     onTag: (String) -> Unit,
     onLink: (String) -> Unit,
     snackbar: SnackbarHostState,
+    tasks: TaskToggles,
+    onTask: (TaskBox) -> Unit,
 ): NoteTextStyle {
     // El texto se arma una vez por nota; los toques llaman siempre a lo último.
     val tag by rememberUpdatedState(onTag)
     val link by rememberUpdatedState(onLink)
+    val task by rememberUpdatedState(onTask)
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val noApp = stringResource(R.string.url_no_app)
@@ -355,8 +370,8 @@ private fun rememberNoteText(
     }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    return remember(look, tagColors, width, formulas, measurer, density) {
-        val actions = NoteActions({ tag(it) }, { link(it) }, { url(it) }, { copy(it) })
+    return remember(look, tagColors, width, formulas, measurer, density, tasks) {
+        val actions = NoteActions({ tag(it) }, { link(it) }, { url(it) }, { copy(it) }, { task(it) }, tasks::isChecked)
         NoteTextStyle(look.note, actions, width, formulas, look.mathScale, measurer, density, tagColors)
     }
 }

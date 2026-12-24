@@ -328,4 +328,6 @@
     <string name="tag_loop">Da la vuelta: %1$s. Se puede guardar, pero en el panel se repetirán.</string>
     <string name="tag_add">Agregar</string>
     <string name="tag_remove">Quitar %1$s</string>
+    <!-- Casillas -->
+    <string name="task_changed">La nota cambió en otro equipo y no se marcó. Mira cómo quedó y toca otra vez.</string>
 </resources>

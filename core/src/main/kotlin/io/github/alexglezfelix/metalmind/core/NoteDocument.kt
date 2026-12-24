@@ -43,7 +43,14 @@ data class WebLink(override val start: Int, override val end: Int, val url: Stri
 }
 
 /** La casilla de una tarea: un solo carácter (`☐` o `☑`). */
-data class TaskBox(override val start: Int, override val end: Int, val checked: Boolean) : Span {
+data class TaskBox(
+    override val start: Int,
+    override val end: Int,
+    val checked: Boolean,
+    /** Dónde está su marca en la nota, lo de entre los corchetes: el renglón, desde cero, y la columna. */
+    val line: Int,
+    val column: Int,
+) : Span {
     override fun at(start: Int, end: Int) = copy(start = start, end = end)
 }
 
@@ -128,6 +135,8 @@ class NoteDocument(
     /** El renglón de la nota (desde cero) donde empieza cada bloque. */
     private val firstLines: List<Int> = emptyList(),
     private val lineCount: Int = 0,
+    /** El texto de donde salió. */
+    val source: String = "",
 ) {
     /** El renglón que va [fraction] adentro del bloque [block], más o menos: un renglón largo ocupa varios en pantalla. */
     fun line(block: Int, fraction: Float): Int {

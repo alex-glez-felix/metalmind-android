@@ -134,13 +134,14 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     }
 
     /**
-     * Cambia campos de la página [note]. Lo que se estuviera editando en ella
-     * sigue en su borrador, que al guardarse se junta con esto.
+     * Hace en [note] un cambio chico, que no lleva texto que cuidar: los campos
+     * de una página o una casilla. Lo que se estuviera editando en ella sigue en
+     * su borrador, que al guardarse se junta con esto.
      *
      * @throws IOException si no se pudo escribir.
      */
     @Synchronized
-    fun changePage(note: String, edit: NoteEdit.PageFields): SaveResult {
+    fun change(note: String, edit: NoteEdit): SaveResult {
         resolve(note)
         val result = writer.save(note, edit)
         if (result !is SaveResult.Unfinished) return result
@@ -173,7 +174,7 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
         val edit = pending(note) ?: return null
         if (edit.kind != PendingEdit.Kind.Rewrite) {
             // Al deshacer una mezcla, el borrador ya tiene lo escrito, haya
-            // vuelto la nota o no. De una página, o quedó o se elige otra vez.
+            // vuelto la nota o no. Una página o una casilla, o quedó o se toca otra vez.
             if (writer.recover(edit) != Recovery.Saved) writer.discard(edit)
             return null
         }
