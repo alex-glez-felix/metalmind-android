@@ -6,7 +6,10 @@ import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.alexglezfelix.metalmind.core.AudioRecordings
+import io.github.alexglezfelix.metalmind.core.Rescue
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
@@ -21,7 +24,9 @@ class VoiceRecordingsDeviceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     /** Tres segundos de un tono de 440 Hz a 16 kHz. */
-    private val tone = ShortArray(3 * 16_000) { (sin(2 * PI * 440 * it / 16_000) * 8000).toInt().toShort() }
+    private val tone = tone(440)
+
+    private fun tone(hertz: Int) = ShortArray(3 * 16_000) { (sin(2 * PI * hertz * it / 16_000) * 8000).toInt().toShort() }
 
     @Test
     fun elM4aSeLeeComoAacConSuDuración() {
@@ -48,18 +53,20 @@ class VoiceRecordingsDeviceTest {
     fun cadaGrabaciónVaARecordingsSinPisarNinguna() {
         val tree = VaultSettings(context).folder
         assumeTrue("la app no tiene carpeta elegida", tree != null)
-        val recordings = VoiceRecordings(context) { tree }
+        val recordings = voiceRecordings(context) { tree }
         val before = recordingFiles(tree!!).map { it.second }
 
         // Dos en el mismo segundo (o con un nombre ya tomado): ninguna pisa a otra.
-        val first = recordings.save(tone)
-        val second = recordings.save(tone)
+        val first = recordings.start().save(tone)
+        // Con otro sonido: un audio idéntico y con la misma hora se da por ya copiado.
+        val second = recordings.start().save(tone(550))
 
         assertTrue(first != second)
         val after = recordingFiles(tree)
         assertEquals((before + first + second).sorted(), after.map { it.second }.sorted())
         // Ya en el vault, nada queda esperando en la app.
-        assertEquals(0, recordings.flush())
+        assertEquals(Rescue(), recordings.rescue())
+        assertEquals(emptyList<String>(), waiting())
 
         for ((id, name) in after) {
             if (name in before) continue
@@ -75,7 +82,7 @@ class VoiceRecordingsDeviceTest {
         old.setLastModified(System.currentTimeMillis() - 2 * 60 * 60 * 1000)
         val recent = File(dir, "reciente.m4a" + AudioRecordings.PARTIAL_SUFFIX).apply { writeText("x") }
         try {
-            assertEquals(0, VoiceRecordings(context) { null }.flush())
+            assertEquals(Rescue(), voiceRecordings(context) { null }.rescue())
             assertTrue(!old.exists())
             assertTrue(recent.exists())
         } finally {
@@ -90,18 +97,51 @@ class VoiceRecordingsDeviceTest {
         val tree = VaultSettings(context).folder
         assumeTrue("la app no tiene carpeta elegida", tree != null)
         var folder: android.net.Uri? = null
-        val recordings = VoiceRecordings(context) { folder }
+        val recordings = voiceRecordings(context) { folder }
         val before = recordingFiles(tree!!).map { it.second }
 
-        val error = runCatching { recordings.save(tone) }.exceptionOrNull()
+        val error = runCatching { recordings.start().save(tone(660)) }.exceptionOrNull()
         assertTrue("$error", error?.message?.contains("quedó en la app") == true)
         folder = tree
-        assertEquals(1, recordings.flush())
+        assertEquals(Rescue(waiting = 1), recordings.rescue())
+        assertEquals(emptyList<String>(), waiting())
 
         val added = recordingFiles(tree).filter { it.second !in before }
         assertEquals(1, added.size)
         DocumentsContract.deleteDocument(context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, added[0].first))
     }
+
+    /** Lo que deja un proceso que murió grabando pasa al vault como un m4a que se puede abrir, y una sola vez. */
+    @Test
+    fun loQueSeEstabaGrabandoSeRescata() {
+        val tree = VaultSettings(context).folder
+        assumeTrue("la app no tiene carpeta elegida", tree != null)
+        val before = recordingFiles(tree!!).map { it.second }
+        val dir = File(context.filesDir, "voz/pendientes").apply { mkdirs() }
+        val pcm = ByteBuffer.allocate(tone.size * 2).order(ByteOrder.LITTLE_ENDIAN).apply { asShortBuffer().put(tone) }
+        File(dir, "2026-12-24-015700.grabando").writeBytes(pcm.array())
+
+        val recordings = voiceRecordings(context) { tree }
+        val name = recordings.rescue().cut.single()
+        assertEquals(Rescue(), recordings.rescue())
+        assertEquals(emptyList<String>(), waiting())
+
+        val added = recordingFiles(tree).filter { it.second !in before }
+        assertEquals(listOf(name), added.map { it.second })
+        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, added.single().first)
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(context, uri, null)
+            val seconds = extractor.getTrackFormat(0).getLong(MediaFormat.KEY_DURATION) / 1e6
+            assertTrue("dura $seconds s", seconds in 2.8..3.2)
+        } finally {
+            extractor.release()
+            DocumentsContract.deleteDocument(context.contentResolver, uri)
+        }
+    }
+
+    /** Lo que espera en la app. */
+    private fun waiting() = File(context.filesDir, "voz/pendientes").list().orEmpty().toList()
 
     /** Los archivos de `recordings/`: (id, nombre). */
     private fun recordingFiles(tree: android.net.Uri): List<Pair<String, String>> {

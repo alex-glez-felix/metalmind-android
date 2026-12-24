@@ -6,132 +6,135 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.webkit.MimeTypeMap
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.alexglezfelix.metalmind.core.AudioRecordings
-import io.github.alexglezfelix.metalmind.core.AudioSink
+import io.github.alexglezfelix.metalmind.core.LocalRecordings
+import io.github.alexglezfelix.metalmind.core.OpenRecordings
+import io.github.alexglezfelix.metalmind.core.RecordingsFolder
 import java.io.File
 import java.io.IOException
-import java.time.LocalDateTime
+import java.io.InputStream
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Lo que se graba en este proceso, desde cualquier pantalla. */
+private val OPEN = OpenRecordings()
 
 /**
- * Las grabaciones en el vault: `recordings/` dentro de la carpeta que dé
- * [folder]. Cada grabación se codifica a m4a en el almacenamiento privado de
- * la app y enseguida se mueve ahí, sin pisar nunca un archivo. Si no se puede
- * (sin permiso, carpeta borrada), se queda en la app y [flush] la mueve la
- * próxima vez: no se pierde.
+ * Las grabaciones de la app: se escriben en su almacenamiento privado mientras
+ * se graba y, ya en m4a, pasan a `recordings/` dentro de la carpeta que dé [folder].
  */
-class VoiceRecordings(context: Context, private val folder: () -> Uri?) : AudioSink {
-    private val resolver: ContentResolver = context.contentResolver
-    private val pendingDir = File(context.filesDir, "voz/pendientes")
+fun voiceRecordings(context: Context, folder: () -> Uri?): LocalRecordings {
+    val resolver = context.contentResolver
+    return LocalRecordings(
+        dir = File(context.filesDir, "voz/pendientes"),
+        open = OPEN,
+        folder = { folder()?.let { SafRecordings(resolver, it) } },
+        encode = M4aEncoder::encode,
+        legacyDir = File(context.cacheDir, "voz"),
+    )
+}
 
-    /** Donde esperaban los audios antes, hasta guardar la nota (#16). */
-    private val legacyDir = File(context.cacheDir, "voz")
+/** Rescata lo que se quedó en la app cada vez que se vuelve a ver, no solo al arrancar. */
+@Composable
+fun RescueRecordings(tree: Uri) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, tree) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { rescueRecordings(context, tree) }
+    }
+}
 
-    override fun save(samples: ShortArray): String {
-        pendingDir.mkdirs()
-        val local = File(pendingDir, AudioRecordings.fileName(LocalDateTime.now(), pendingDir.list().orEmpty().toList()))
-        val partial = File(pendingDir, local.name + AudioRecordings.PARTIAL_SUFFIX)
+/** El último error del que ya se avisó: no se repite cada vez que se vuelve a la app. */
+@Volatile private var lastError: String? = null
+
+/**
+ * Pasa al vault lo que se quedó en la app: lo que se estaba grabando cuando se
+ * cerró y los audios que no pudieron llegar. Lo que haya que decir va a los
+ * avisos, que muestra la pantalla que se esté viendo.
+ */
+private suspend fun rescueRecordings(context: Context, tree: Uri) = withContext(Dispatchers.IO) {
+    val notices = VoiceLeaveNotices.get(context.applicationContext)
+    val error = try {
+        val done = voiceRecordings(context) { tree }.rescue()
+        for (audio in done.cut) {
+            notices.add(context.getString(R.string.voice_rescued, "${AudioRecordings.FOLDER}/$audio"))
+        }
+        if (done.waiting > 0) {
+            notices.add(context.resources.getQuantityString(R.plurals.voice_flushed, done.waiting, done.waiting, AudioRecordings.FOLDER))
+        }
+        done.error
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e
+    }
+    val message = error?.let { it.message ?: it.javaClass.simpleName }
+    if (message != null && message != lastError) notices.add(context.getString(R.string.voice_flush_failed, message))
+    lastError = message
+}
+
+/** `recordings/` dentro de [tree], con el Storage Access Framework; la crea si falta. */
+private class SafRecordings(private val resolver: ContentResolver, private val tree: Uri) : RecordingsFolder {
+    private val dir: Uri by lazy { recordingsFolder() }
+
+    override fun names(): List<String> = children(dir).map { it.name }
+
+    override fun create(name: String, audio: File): Boolean {
+        val uri = DocumentsContract.createDocument(resolver, dir, MIME_TYPE, name) ?: throw IOException("no se pudo crear $name")
+        if (displayName(uri) != name) {
+            // El proveedor no pisa: si el nombre apareció entretanto, lo cambia
+            // (`… (1).m4a`). Ese no es el nuestro: se borra y se prueba otro.
+            DocumentsContract.deleteDocument(resolver, uri)
+            return false
+        }
         try {
-            M4aEncoder.encode(samples, partial)
-        } catch (e: Exception) {
-            partial.delete()
+            val out = resolver.openOutputStream(uri, "wt") ?: throw IOException("no se pudo abrir $name")
+            out.use { o -> audio.inputStream().use { it.copyTo(o) } }
+        } catch (e: IOException) {
+            // Nada a medias en el vault; el audio sigue en la app.
+            runCatching { DocumentsContract.deleteDocument(resolver, uri) }
             throw e
         }
-        try {
-            // Una captura nueva puede estar en flush() mientras esta termina de guardar.
-            synchronized(LOCK) {
-                if (!partial.renameTo(local)) throw IOException("no se pudo terminar ${local.name}")
-                val tree = folder() ?: throw IOException("no hay carpeta elegida")
-                return move(local, tree)
-            }
-        } catch (e: Exception) {
-            // SecurityException si se perdió el permiso, o lo que relance el proveedor.
-            throw IOException("${e.message ?: e.javaClass.simpleName}. El audio quedó en la app y pasará a ${AudioRecordings.FOLDER}/ al volver a abrir la captura", e)
-        }
+        return true
     }
 
-    /**
-     * Mueve a `recordings/` los audios que no alcanzaron a llegar (y los que
-     * esperaban en la caché desde antes de esta versión). Devuelve cuántos.
-     */
-    fun flush(): Int {
-        synchronized(LOCK) {
-            deleteAbandoned()
-            val waiting = listOf(pendingDir, legacyDir)
-                .flatMap { it.listFiles().orEmpty().filter { f -> f.isFile && AudioRecordings.isAudio(f.name) } }
-            if (waiting.isEmpty()) return 0
-            val tree = folder() ?: return 0
-            for (file in waiting) move(file, tree)
-            return waiting.size
-        }
+    override fun read(name: String): InputStream =
+        resolver.openInputStream(find(name)) ?: throw IOException("no se pudo abrir $name")
+
+    override fun delete(name: String) {
+        DocumentsContract.deleteDocument(resolver, find(name))
     }
 
-    /**
-     * Lo que dejó un proceso que murió codificando: no se puede abrir. Solo los
-     * viejos: uno reciente puede ser el de una captura que aún está guardando.
-     */
-    private fun deleteAbandoned() {
-        val limit = System.currentTimeMillis() - ABANDONED_AFTER_MILLIS
-        pendingDir.listFiles().orEmpty()
-            .filter { it.name.endsWith(AudioRecordings.PARTIAL_SUFFIX) && it.lastModified() < limit }
-            .forEach { it.delete() }
-    }
+    private fun find(name: String): Uri =
+        children(dir).firstOrNull { it.name == name }?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it.id) }
+            ?: throw IOException("$name ya no está en ${AudioRecordings.FOLDER}/")
 
-    /** Copia [local] a `recordings/` con un nombre libre, la borra de la app y devuelve el nombre. */
-    private fun move(local: File, tree: Uri): String {
-        val dir = recordingsFolder(tree)
-        val taken = names(tree, dir).toMutableList()
-        repeat(MAX_TRIES) {
-            val name = AudioRecordings.nextFree(local.name, taken)
-            val uri = DocumentsContract.createDocument(resolver, dir, MIME_TYPE, name)
-                ?: throw IOException("no se pudo crear $name")
-            if (displayName(uri) != name) {
-                // El proveedor no pisa: si el nombre apareció entretanto, lo
-                // cambia (`… (1).m4a`). Ese no es el nuestro: se borra y se
-                // prueba el siguiente.
-                DocumentsContract.deleteDocument(resolver, uri)
-                taken += name
-                return@repeat
-            }
-            try {
-                val out = resolver.openOutputStream(uri, "wt") ?: throw IOException("no se pudo abrir $name")
-                out.use { o -> local.inputStream().use { it.copyTo(o) } }
-            } catch (e: IOException) {
-                // Nada a medias en el vault; el audio sigue en la app.
-                runCatching { DocumentsContract.deleteDocument(resolver, uri) }
-                throw e
-            }
-            local.delete()
-            return name
-        }
-        throw IOException("no se encontró un nombre libre para ${local.name}")
-    }
-
-    /** `recordings/` dentro de la carpeta elegida; la crea si falta. */
-    private fun recordingsFolder(tree: Uri): Uri {
+    private fun recordingsFolder(): Uri {
         val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        return child(tree, root, AudioRecordings.FOLDER)
+        return children(root).firstOrNull { it.isFolder && it.name == AudioRecordings.FOLDER }
+            ?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it.id) }
             ?: DocumentsContract.createDocument(resolver, root, Document.MIME_TYPE_DIR, AudioRecordings.FOLDER)
             ?: throw IOException("no se pudo crear ${AudioRecordings.FOLDER}/")
     }
 
-    private fun child(tree: Uri, parent: Uri, name: String): Uri? {
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent))
+    private class Child(val id: String, val name: String, val isFolder: Boolean)
+
+    private fun children(parent: Uri): List<Child> {
+        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent))
         val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
-        resolver.query(children, columns, null, null, null)?.use {
-            while (it.moveToNext()) {
-                if (it.getString(1) == name && it.getString(2) == Document.MIME_TYPE_DIR) {
-                    return DocumentsContract.buildDocumentUriUsingTree(tree, it.getString(0))
-                }
+        val cursor = resolver.query(uri, columns, null, null, null) ?: throw IOException("no se pudo listar la carpeta")
+        return cursor.use {
+            buildList {
+                while (it.moveToNext()) add(Child(it.getString(0), it.getString(1), it.getString(2) == Document.MIME_TYPE_DIR))
             }
         }
-        return null
-    }
-
-    private fun names(tree: Uri, folder: Uri): List<String> {
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(folder))
-        val cursor = resolver.query(children, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)
-            ?: throw IOException("no se pudo listar ${AudioRecordings.FOLDER}/")
-        return cursor.use { buildList { while (it.moveToNext()) add(it.getString(0)) } }
     }
 
     private fun displayName(uri: Uri): String? =
@@ -141,8 +144,5 @@ class VoiceRecordings(context: Context, private val folder: () -> Uri?) : AudioS
 
     private companion object {
         val MIME_TYPE: String = MimeTypeMap.getSingleton().getMimeTypeFromExtension("m4a") ?: "audio/mp4"
-        const val MAX_TRIES = 100
-        const val ABANDONED_AFTER_MILLIS = 60 * 60 * 1000L
-        val LOCK = Any()
     }
 }

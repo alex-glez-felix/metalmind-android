@@ -81,7 +81,6 @@ class VoiceCapture internal constructor(
     internal val flow: VoiceFlow,
     internal val session: VoiceSession,
     internal val store: VoiceModelStore,
-    internal val recordings: VoiceRecordings,
 ) {
     private var whisperState by mutableStateOf(store.whisper.enabled)
 
@@ -114,14 +113,13 @@ fun rememberVoiceCapture(folder: Uri, onText: (String) -> Unit, onMessage: (Stri
     val voice = remember {
         val app = context.applicationContext
         val store = VoiceModelStore(app)
-        val recordings = VoiceRecordings(app) { tree }
         val notices = VoiceLeaveNotices.get(app)
         lateinit var voice: VoiceCapture
         val session = VoiceSession(
             scope = scope,
             newRecorder = { VoiceRecorder(AudioRecordSource()) },
             transcriber = WhisperTranscriber({ store.model }, app.applicationInfo.nativeLibraryDir),
-            sink = recordings,
+            sink = voiceRecordings(app) { tree },
             transcribe = { voice.whisper },
             onLeft = { audio, error ->
                 notices.add(
@@ -138,27 +136,10 @@ fun rememberVoiceCapture(folder: Uri, onText: (String) -> Unit, onMessage: (Stri
             hasPermission = { hasMicPermission(app) },
             record = { session.start() },
         )
-        voice = VoiceCapture(flow, session, store, recordings)
+        voice = VoiceCapture(flow, session, store)
         voice
     }
-    // Los audios que no alcanzaron a llegar al vault la vez anterior.
-    val flushFailedFormat = stringResource(R.string.voice_flush_failed)
-    LaunchedEffect(folder) {
-        val result = withContext(Dispatchers.IO) {
-            try {
-                voice.recordings.flush()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                e
-            }
-        }
-        when {
-            result is Exception -> message(flushFailedFormat.format(result.message ?: result.javaClass.simpleName))
-            result is Int && result > 0 ->
-                message(context.resources.getQuantityString(R.plurals.voice_flushed, result, result, AudioRecordings.FOLDER))
-        }
-    }
+    RescueRecordings(folder)
     // Dejar de verse (inicio, otra app, bloquear la pantalla, Atrás) detiene la
     // grabación y la guarda: en segundo plano el micrófono solo daría silencio.
     // Si además se destruye, whisper no debe seguir gastando batería para un
@@ -175,7 +156,7 @@ fun rememberVoiceCapture(folder: Uri, onText: (String) -> Unit, onMessage: (Stri
             voice.session.cancel()
         }
     }
-    // Lo guardado al salir se avisa al volver a verse, aunque sea otra actividad u otro proceso.
+    // Lo guardado al salir, o rescatado, se avisa al volver a verse, aunque sea otra actividad u otro proceso.
     LaunchedEffect(lifecycle) {
         val notices = VoiceLeaveNotices.get(context.applicationContext)
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -338,6 +319,13 @@ private fun RecordingDialog(voice: VoiceCapture, state: VoiceState.Recording) {
                     ),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                if (!state.backedUp) {
+                    Text(
+                        stringResource(R.string.voice_not_backed_up),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 // Los ajustes se abren encima, sin cortar la grabación.
                 TextButton(onClick = voice.flow::settings) {
                     Text(
