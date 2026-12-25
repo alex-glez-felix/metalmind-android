@@ -138,9 +138,9 @@ internal class YamlNode private constructor(private val node: Node) {
                 throw ConfigException(problem("YAML mal escrito aquí o justo antes: revisa la sangría, las comillas y los corchetes ($detail)", if (e.problemMark.isPresent) e.problemMark else e.contextMark))
             } catch (e: YamlEngineException) {
                 throw ConfigException(ConfigProblem("YAML mal escrito: ${e.message}"))
-            } catch (e: RuntimeException) {
-                // El lector no revisa todo lo que lee: con `"\UFFFFFFFF"` lanza una de Java.
-                throw ConfigException(ConfigProblem("YAML mal escrito: ${e.message ?: e.javaClass.simpleName}"))
+            } catch (_: RuntimeException) {
+                // El lector no revisa todo lo que lee: con `"\UFFFFFFFF"` lanza una de Java, sin decir dónde.
+                throw ConfigException(ConfigProblem("YAML mal escrito: revisa los caracteres escritos con `\\`"))
             } catch (_: StackOverflowError) {
                 throw ConfigException(ConfigProblem("YAML con demasiados niveles"))
             }
