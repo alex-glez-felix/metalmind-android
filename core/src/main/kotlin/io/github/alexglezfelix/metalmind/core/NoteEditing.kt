@@ -49,6 +49,11 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
 
     private fun rebased(draft: NoteDraft) = rebased[draft.version]?.apply(draft) ?: draft
 
+    private fun remember(version: Long, rebase: Rebase) {
+        rebased[version] = rebase
+        while (rebased.size > KNOWN) rebased -= rebased.keys.first()
+    }
+
     init {
         writer.own { edit -> if (edit.kind == PendingEdit.Kind.Rewrite) landed(edit) }
     }
@@ -113,8 +118,7 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
             // Lo de una vez anterior pudo quedar en la nota: entonces se parte de ahí.
             resolve(draft.note)?.let {
                 latest = it.apply(latest)
-                rebased[draft.version] = Rebase(draft.base, latest.base)
-                while (rebased.size > KNOWN) rebased -= rebased.keys.first()
+                remember(draft.version, Rebase(draft.base, latest.base))
             }
             var full: IOException? = null
             try {
@@ -303,7 +307,7 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
         val result = writer.recover(edit) { if (rewrite) landed(edit) }
         // Un cierre pudo dejarla de cualquier modo.
         if (result != Recovery.Saved) return settle(edit, result, torn = true)
-        return if (rewrite) Rebase(from, edit.text.toByteArray()) else null
+        return if (rewrite && !from.contentEquals(edit.after)) Rebase(from, edit.text.toByteArray()) else null
     }
 
     /** [edit] no quedó en la nota: lo escrito, a un borrador, y se quita la anotación. */
@@ -491,6 +495,10 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     /** Lo de [edit] está en la nota: en el borrador queda, si acaso, lo que se escribió después. */
     private fun landed(edit: PendingEdit) {
         val draft = load(edit.note) ?: return
+        // Se escribió ya a partir de la nota con [edit]: solo faltaba quitar la anotación.
+        if (draft.base.contentEquals(edit.after)) return
+        // A la pantalla que lo tiene se le dijo que no se guardó.
+        remember(draft.version, Rebase(draft.base, edit.text.toByteArray()))
         if (writable(draft.text) == edit.text) forget(edit.note) else save(draft.after(edit.text))
     }
 
