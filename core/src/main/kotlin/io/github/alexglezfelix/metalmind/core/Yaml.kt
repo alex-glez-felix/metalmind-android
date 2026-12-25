@@ -87,9 +87,11 @@ internal class YamlNode private constructor(private val node: Node) {
     fun text(what: String): String =
         if (node is ScalarNode && !isNull) node.value else fail("$what debe ser un texto")
 
-    fun number(what: String, range: ClosedFloatingPointRange<Double>): Double {
-        val number = (node as? ScalarNode)?.takeIf { it.isPlain }?.value?.toDoubleOrNull()
-            ?: fail("$what debe ser un número")
+    /** Con comillas o sin ellas, como en el escritorio. [whole], sin decimales ni ceros delante. */
+    fun number(what: String, range: ClosedFloatingPointRange<Double>, whole: Boolean = false): Double {
+        // Kotlin también leería `2.5f`.
+        val number = (node as? ScalarNode)?.value?.trim()?.takeIf((if (whole) WHOLE else NUMBER)::matches)?.toDoubleOrNull()
+            ?: fail(if (whole) "$what debe ser un número entero" else "$what debe ser un número")
         if (number !in range) fail("$what va de ${short(range.start)} a ${short(range.endInclusive)}, no ${node.value}")
         return number
     }
@@ -113,6 +115,21 @@ internal class YamlNode private constructor(private val node: Node) {
         /** El archivo entero, o `null` si está vacío o solo tiene comentarios. */
         fun parse(text: String): YamlNode? {
             if (text.length > MAX_CHARS) throw ConfigException(ConfigProblem("el archivo es demasiado grande"))
+            return try {
+                compose(text)
+            } catch (e: ConfigException) {
+                // El lector no admite un tabulador donde YAML, y el escritorio, sí.
+                val spaced = withoutTabs(text)
+                if (spaced == text) throw e
+                try {
+                    compose(spaced)
+                } catch (_: ConfigException) {
+                    throw e
+                }
+            }
+        }
+
+        private fun compose(text: String): YamlNode? {
             val settings = LoadSettings.builder().setSchema(CoreSchema()).build()
             return try {
                 Compose(settings).composeString(text.removePrefix("\uFEFF")).orElse(null)?.let(::YamlNode)
@@ -121,10 +138,67 @@ internal class YamlNode private constructor(private val node: Node) {
                 throw ConfigException(problem("YAML mal escrito aquí o justo antes: revisa la sangría, las comillas y los corchetes ($detail)", if (e.problemMark.isPresent) e.problemMark else e.contextMark))
             } catch (e: YamlEngineException) {
                 throw ConfigException(ConfigProblem("YAML mal escrito: ${e.message}"))
+            } catch (e: RuntimeException) {
+                // El lector no revisa todo lo que lee: con `"\UFFFFFFFF"` lanza una de Java.
+                throw ConfigException(ConfigProblem("YAML mal escrito: ${e.message ?: e.javaClass.simpleName}"))
             } catch (_: StackOverflowError) {
                 throw ConfigException(ConfigProblem("YAML con demasiados niveles"))
             }
         }
+
+        /**
+         * [text] con un espacio por cada tabulador que solo separa: tras `clave:`
+         * o `-`, antes de un comentario o al final del renglón. Los de la sangría,
+         * que YAML no admite, y los de un texto se quedan. Mide lo mismo: las
+         * posiciones siguen valiendo.
+         */
+        internal fun withoutTabs(text: String): String {
+            if ('\t' !in text) return text
+            val out = StringBuilder(text)
+            var quote: Char? = null
+            // La sangría de la clave de un texto con `|` o `>`: lo que vaya más adentro es suyo.
+            var literal = -1
+            var start = 0
+            while (start < text.length) {
+                val end = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+                val indent = (start until end).firstOrNull { text[it] != ' ' && text[it] != '\r' } ?: end
+                if (quote == null && literal >= 0 && indent < end && indent - start <= literal) literal = -1
+                if (literal < 0) {
+                    var at = start
+                    while (at < end) {
+                        val c = text[at]
+                        when {
+                            quote == '"' && c == '\\' -> at++
+                            quote != null -> if (c == quote) quote = null
+                            c == '#' && (at == start || text[at - 1].isWhitespace()) -> break
+                            (c == '"' || c == '\'') && opens(text, start, at) -> quote = c
+                            c == '\t' -> {
+                                var after = at
+                                while (after < end && text[after].isWhitespace()) after++
+                                val closes = after == end || text[after] == '#'
+                                val first = (start until at).all { text[it].isWhitespace() }
+                                if (closes || !first && opens(text, start, at)) for (i in at until after) if (out[i] == '\t') out[i] = ' '
+                                at = after - 1
+                            }
+                        }
+                        at++
+                    }
+                    if (quote == null && BLOCK_TEXT.containsMatchIn(out.substring(start, end))) literal = indent - start
+                }
+                start = end + 1
+            }
+            return out.toString()
+        }
+
+        /** Si en [at] empieza un valor: antes solo hay espacios desde un `:`, una `,`, un corchete o la raya de una lista. */
+        private fun opens(text: String, line: Int, at: Int): Boolean {
+            val before = text.substring(line, at).trimEnd()
+            return before.isEmpty() || before.last() in ":,[{" || before.trimStart().all { it == '-' || it.isWhitespace() }
+        }
+
+        private val BLOCK_TEXT = Regex("(^|[:\\-]\\s+)[|>][0-9+-]*\\s*(#.*)?$")
+        private val NUMBER = Regex("[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?")
+        private val WHOLE = Regex("\\+?(0|[1-9]\\d*)")
 
         private fun problem(message: String, at: Optional<Mark>): ConfigProblem =
             if (at.isPresent) ConfigProblem(message, line = at.get().line + 1, column = at.get().column + 1) else ConfigProblem(message)

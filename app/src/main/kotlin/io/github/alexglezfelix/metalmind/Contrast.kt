@@ -31,6 +31,15 @@ object Contrast {
         return (1..STEPS).asSequence().map { lerp(color, towards, it / STEPS.toFloat()) }.firstOrNull { worst(it) >= least } ?: towards
     }
 
+    /**
+     * El fondo [ground] como está si [text] se lee encima; si no, lo menos
+     * acercado a [safe] que haga falta, donde sí se lee.
+     */
+    fun under(text: Color, ground: Color, safe: Color): Color {
+        if (ratio(text, ground) >= TEXT) return ground
+        return (1..STEPS).asSequence().map { lerp(ground, safe, it / STEPS.toFloat()) }.firstOrNull { ratio(text, it) >= TEXT } ?: safe
+    }
+
     /** De [options], el que mejor se lee sobre [ground]; llevado a [TEXT] si ninguno llega. */
     fun over(ground: Color, options: List<Color>): Color = legible(options.maxBy { ratio(it, ground) }, listOf(ground))
 

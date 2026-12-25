@@ -103,26 +103,30 @@ class Look(
         /**
          * Un tema del escritorio: cada parte de la app con la clave de lo que se le
          * parece allá. Los colores de texto que no se leen sobre su fondo se
-         * aclaran u oscurecen lo justo ([Contrast]).
+         * aclaran u oscurecen lo justo ([Contrast]). El texto normal es uno para
+         * toda la app, y se elige por el fondo de la pantalla: los demás fondos
+         * donde cae se acercan a ese si hace falta, y no al revés.
          */
         fun of(theme: Theme): Look {
             fun raw(key: String) = theme[key].let { Color(0xFF000000 or it.rgb.toLong()).copy(alpha = it.alpha) }
             val background = raw("ui.background").compositeOver(Color.Black)
-            fun ground(key: String, under: Color = background) = raw(key).compositeOver(under)
+            fun ground(key: String) = raw(key).compositeOver(background)
+            val foreground = Contrast.legible(ground("ui.foreground"), listOf(background))
 
-            val panel = ground("ui.panel_background")
-            val menu = ground("ui.menu_background")
-            val raised = ground("roles.raised")
-            val selected = ground("ui.picker_selected")
+            /** Un fondo con texto normal encima. */
+            fun under(key: String) = Contrast.under(foreground, ground(key), background)
+            val panel = under("ui.panel_background")
+            val menu = under("ui.menu_background")
+            val raised = under("roles.raised")
+            val selected = under("ui.picker_selected")
             val code = ground("syntax.code_background")
-            val block = ground("syntax.code_block_background")
-            val highlight = ground("syntax.highlight")
+            val block = under("syntax.code_block_background")
+            val highlight = under("syntax.highlight")
             // Donde cae el texto normal: la pantalla, el panel, los menús y una fila elegida.
             val grounds = listOf(background, panel, menu, raised, selected)
             fun text(key: String, on: List<Color> = listOf(background), least: Float = Contrast.TEXT) =
                 Contrast.legible(ground(key), on, least)
 
-            val foreground = text("ui.foreground", grounds + listOf(code, block, highlight))
             val muted = text("roles.text_muted", grounds)
             val accent = text("roles.accent", grounds)
             val error = text("ui.error", grounds)
@@ -192,7 +196,8 @@ class Look(
                 checkbox = checkbox,
                 onCheckbox = Contrast.over(checkbox, listOf(background, foreground)),
                 done = text("syntax.task_done", least = Contrast.FAINT),
-                highlight = raw("syntax.highlight"),
+                // Con su transparencia, si no hubo que tocarlo.
+                highlight = if (highlight == ground("syntax.highlight")) raw("syntax.highlight") else highlight,
                 muted = muted,
                 line = ground("roles.border_subtle"),
                 badFormula = text("ui.error"),

@@ -110,7 +110,7 @@ parents: [lenguajes]
 ---
 ```
 
-- **Color**: en el panel, en las sugerencias y en los tags de las notas. Con nombre: `rojo`, `naranja`, `amarillo`, `verde`, `cian`, `azul`, `morado`, `rosa` y `gris`. Los que tiene el tema elegido salen de sus `board_color`. Si un color no se leería sobre el fondo, se aclara u oscurece lo justo. Un nombre que no está en la lista deja el color de siempre.
+- **Color**: en el panel, en las sugerencias y en los tags de las notas. Con nombre: `rojo`, `naranja`, `amarillo`, `verde`, `cian`, `azul`, `morado`, `rosa` y `gris`. Los que tiene el tema elegido salen de sus `board_color`. Si un color no se leería sobre el fondo, se aclara u oscurece lo justo; y si es un fondo (el panel, un resaltado) el que no dejaría leer el texto, se acerca al de la pantalla. Un nombre que no está en la lista deja el color de siempre.
 - **Ícono**: en el panel, en las sugerencias y en los tags del frontmatter de una nota (en medio del texto, solo el color). Un emoji o uno de los 6257 de [Tabler](https://tabler.io/icons), `tabler:nombre`, con los rellenos como `tabler:book-filled`. Si el ícono no existe o es de otro set, se ve `#` en el panel.
 - **Alias**: `#rs` y `#rust` son el mismo tag en las listas, los conteos y la búsqueda. Al escribir `#rs` se ofrece *#rust (rs)* y se escribe `#rust`. No aplica un alias que tiene página propia o que declaran dos tags.
 - **Plantilla**: con la que empiezan sus [notas nuevas](#plantillas).

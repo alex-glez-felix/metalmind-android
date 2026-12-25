@@ -69,7 +69,7 @@ class PhoneConfigTest {
     fun `roto dice la línea`() {
         assertTrue(problems("font:\n  size: 14\n family: x\n").single().startsWith(".metalmind/android.yaml:3:2: YAML mal escrito"))
         assertEquals(".metalmind/android.yaml:2:1: la clave `font` está repetida", problems("font: { size: 14 }\nfont: { size: 15 }\n").single())
-        for (text in listOf("- a", "3", "theme: { light: a }", "theme: { claro: a, dark: b }", "theme: [a]", "theme: ~", "font: 3", "font: { size: ~ }", "font: { size: .nan }", "font: { size: \"14\" }")) {
+        for (text in listOf("- a", "3", "theme: { light: a }", "theme: { claro: a, dark: b }", "theme: [a]", "theme: ~", "font: 3", "font: { size: ~ }", "font: { size: .nan }", "font: { size: \"14f\" }")) {
             assertEquals(1, problems(text).size, text)
             assertEquals(PhoneConfig(), PhoneConfig.read(text).config, text)
         }
@@ -97,5 +97,36 @@ class PhoneConfigTest {
         assertEquals(Setting(20f, Setting.Origin.App, null), Setting.of(chosen, null))
         // Elegido sin archivo, y luego aparece uno.
         assertEquals(Setting.Origin.File, Setting.of(Chosen(20f, over = null), 18f).origin)
+    }
+
+    @Test
+    fun `solo cambian los tabuladores que separan`() {
+        fun spaced(text: String) = YamlNode.withoutTabs(text)
+        assertEquals("a: 1", spaced("a:\t1"))
+        assertEquals("- a  # x\n \nb: c ", spaced("-\ta\t # x\n\t\nb: c\t"))
+        assertEquals("a: [1, 2]", spaced("a: [1,\t2]"))
+        // La sangría, y los de un texto, no.
+        for (same in listOf("a:\n\tb: 1", "a: b\tc", "a: \"x:\ty\"", "a: 'x\t# y'", "a: \"x\\\"\t# y\"", "a: |\n  x:\t1\t\n\n  - \ty\n", "a: \"x\n  y:\tz\"", "don't: b\tc")) assertEquals(same, spaced(same))
+        // Después del texto, otra vez.
+        assertEquals("a: >-\n  x\ty\nb: 1", spaced("a: >-\n  x\ty\nb:\t1"))
+        val random = kotlin.random.Random(3)
+        repeat(50_000) {
+            val text = List(random.nextInt(1, 14)) { listOf("a", ":", "\t", " ", "\n", "#", "\"", "'", "-", "|", "[", "]", ",", "\\", "  ").random(random) }.joinToString("")
+            val done = spaced(text)
+            assertEquals(text.length, done.length)
+            assertEquals(text.replace('\t', ' '), done.replace('\t', ' '))
+        }
+    }
+
+    @Test
+    fun `nada de lo que diga el archivo lanza`() {
+        val random = kotlin.random.Random(4)
+        val pieces = listOf("theme:", "font:", "size:", " ", "\n", "\n  ", "\t", "\"", "'", "\\U", "\\x", "\\u12", "FFFFFFFF", "&a", "*a", "!!int", "!<", "%TAG", "---", "...", "{", "}", "[", "]", ",", "|", ">", "9", "1e999", "?", "\u0000", "\uD800", "@", "`")
+        repeat(100_000) {
+            val text = List(random.nextInt(1, 12)) { pieces.random(random) }.joinToString("")
+            PhoneConfig.read(text)
+            TagPage.of("x", "---\n$text\n---\n")
+            Themes(mapOf("a" to text)).load("a")
+        }
     }
 }
