@@ -41,21 +41,21 @@ class VaultFiles(files: List<NoteFile>) {
             )?.file
     }
 
-    /** [target] sin `./` ni `../`, o `null` si sale del vault. */
-    private fun absolute(target: String, folder: String): String? {
-        if (!target.startsWith("./") && !target.startsWith("../")) return target.removePrefix("/")
-        val parts = folder.split('/').filterTo(ArrayList()) { it.isNotEmpty() }
-        for (part in target.split('/')) {
-            when (part) {
-                "", "." -> Unit
-                ".." -> if (parts.isEmpty()) return null else parts.removeAt(parts.lastIndex)
-                else -> parts += part
-            }
-        }
-        return parts.joinToString("/")
-    }
-
     companion object {
+        /** [target], escrito en una nota de [folder], sin `./` ni `../`; `null` si sale del vault. */
+        internal fun absolute(target: String, folder: String): String? {
+            if (!target.startsWith("./") && !target.startsWith("../")) return target.removePrefix("/")
+            val parts = folder.split('/').filterTo(ArrayList()) { it.isNotEmpty() }
+            for (part in target.split('/')) {
+                when (part) {
+                    "", "." -> Unit
+                    ".." -> if (parts.isEmpty()) return null else parts.removeAt(parts.lastIndex)
+                    else -> parts += part
+                }
+            }
+            return parts.joinToString("/")
+        }
+
         /** Lo que Android sabe dibujar sin bibliotecas; `svg` se reconoce para decir que no se puede. */
         private val EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif", "avif", "svg")
 

@@ -409,7 +409,7 @@ class NoteMarkdownTest {
         assertEquals("[x](mi nota.md)", text("[x](mi nota.md)"))
         assertEquals(listOf("x -> nota:mi nota.md"), links("[x](<mi nota.md>)"))
         assertEquals(listOf("x -> https://a.org"), links("[x](https://a.org \"título\")"))
-        assertEquals(listOf("x -> nota:otra.md"), links("[x](../../otra.md)"))
+        assertEquals(listOf("x -> nota:../../otra.md"), links("[x](../../otra.md)"))
     }
 
     @Test

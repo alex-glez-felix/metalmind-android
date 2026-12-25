@@ -112,4 +112,17 @@ class VaultIndexTest {
         assertEquals(20, suggestions.size)
         assert(millis < 5000) { "tardó $millis ms" }
     }
+
+    @Test
+    fun `la caché de antes de guardar la carpeta de tags se aprovecha`() {
+        val now = VaultIndex.EMPTY.refresh(listOf(NoteFile("a.md", 1, 1))) { "#x" }
+        val bytes = java.io.ByteArrayOutputStream().also(now::write).toByteArray()
+        // El formato 2 no llevaba, tras el número, la carpeta: su largo en dos bytes y "tags".
+        val old = byteArrayOf(0, 0, 0, 2) + bytes.drop(4 + 2 + 4)
+        val read = VaultIndex.read(old.inputStream())
+        assertEquals("#x", read.note("a.md")?.text)
+        assertEquals("tags", read.tagsFolder)
+        // Una rota no cierra la app.
+        for (n in bytes.indices) VaultIndex.read(bytes.copyOf(n).inputStream())
+    }
 }

@@ -41,7 +41,7 @@ class VaultCache(context: Context, private val tree: Uri) {
     /** [index] al día con el vault, y guardado si cambió. */
     fun refresh(index: VaultIndex): Refreshed {
         val images = mutableListOf<NoteFile>()
-        val next = index.refresh(listNotes(images), tagsFolder(), ::read)
+        val next = index.refresh(listNotes(images), tagsFolder() ?: index.tagsFolder, ::read)
         if (next !== index) save(next)
         return Refreshed(next, VaultFiles(images))
     }
@@ -94,8 +94,8 @@ class VaultCache(context: Context, private val tree: Uri) {
         return notes
     }
 
-    /** `tags_folder` de `.metalmind/config.yaml`, si el vault la tiene y vale. */
-    private fun tagsFolder(): String {
+    /** `tags_folder` de `.metalmind/config.yaml`, si el vault la tiene y vale; `null` si no se pudo leer. */
+    fun tagsFolder(): String? {
         fun child(folder: String, name: String): String? {
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folder)
             resolver.query(children, arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
@@ -104,7 +104,8 @@ class VaultCache(context: Context, private val tree: Uri) {
             return null
         }
         val config = child(DocumentsContract.getTreeDocumentId(tree), ".metalmind")?.let { child(it, "config.yaml") }
-        val yaml = config?.let { read(NoteFile(it, 0, 0)) } ?: return VaultIndex.TAG_PAGES
+        if (config == null) return VaultIndex.TAG_PAGES
+        val yaml = read(NoteFile(config, 0, 0)) ?: return null
         return TagScanner.text(yaml, "tags_folder")?.let(NoteTemplate::folder) ?: VaultIndex.TAG_PAGES
     }
 

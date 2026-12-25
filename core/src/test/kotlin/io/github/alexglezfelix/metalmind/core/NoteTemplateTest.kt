@@ -145,7 +145,7 @@ class NoteTemplateTest {
 
     @Test
     fun `lo escrito nunca se pierde, ni con marcas ni con variables dentro`() {
-        for (text in listOf("{{date}} y {{title}}", "---\na: 1\n---\nx", "  con sangría", "# título", "a\n\nb")) {
+        for (text in listOf("{{date}} y {{title}}", "---\na: [1\n---\nx", "  con sangría", "# título", "a\n\nb")) {
             for (template in listOf("", "# {{title}}\n", "Texto\nmás", "## A\n\n## B\n")) {
                 assertTrue(text in fill(template, written = text).text, "$text en $template")
             }
@@ -208,5 +208,75 @@ class NoteTemplateTest {
         val vault = index("plantillas/reunio\u0301n.md", "plantillas/Diario.md")
         assertEquals("id:plantillas/reunio\u0301n.md", NoteTemplate.find(vault, "plantillas", "reunión")?.id)
         assertNull(NoteTemplate.find(vault, "plantillas", "diario"))
+    }
+
+    // --- Con el frontmatter de lo ya escrito, al cambiar de plantilla ---
+
+    private fun change(first: String, typed: String, second: String): NoteTemplate.Filled =
+        NoteTemplate.fill(second, "", now, NoteTemplate.fill(first, "", now).text + typed)
+
+    @Test
+    fun `cambiar de plantilla con algo escrito deja un solo frontmatter`() {
+        val filled = change("---\ntags: [reunion]\n---\n# Reunión\n\n", "\nacordamos algo\n", "---\ntags: [diario]\n---\n# Día\n\n")
+        assertEquals("---\ntags: [reunion, diario]\n---\n# Día\n# Reunión\n\n\nacordamos algo\n", filled.text)
+        assertEquals(filled.text.length - 1, filled.cursor)
+        // Y otra vez.
+        val again = NoteTemplate.fill("---\ntipo: idea\ntags: diario\n---\n", "", now, filled.text)
+        assertEquals("---\ntags: [reunion, diario]\ntipo: idea\n---\n# Día\n# Reunión\n\n\nacordamos algo\n", again.text)
+    }
+
+    @Test
+    fun `de un campo que está en los dos vale lo escrito`() {
+        val written = "---\n# mío\nestado: hecho # a mano\nfecha: 2026-01-02\n---\nTexto"
+        assertEquals(
+            "---\n# mío\nestado: hecho # a mano\nfecha: 2026-01-02\n# de fábrica\ncon:\n  - Ana\n---\n# Junta\nTexto\n",
+            NoteTemplate.fill("---\n# de fábrica\nestado: nuevo\ncon:\n  - Ana\n---\n# Junta\n", "", now, written).text,
+        )
+    }
+
+    @Test
+    fun `si solo uno tiene frontmatter`() {
+        assertEquals("---\na: 1\n---\n# Junta\nTexto\n", NoteTemplate.fill("# Junta\n", "", now, "---\na: 1\n---\nTexto").text)
+        assertEquals("---\na: 1\n---\n# Junta\nTexto\n", NoteTemplate.fill("---\na: 1\n---\n# Junta\n", "", now, "Texto").text)
+        // Nada escrito aparte de él.
+        assertEquals("---\na: 1\n---\n# Junta\n", NoteTemplate.fill("# Junta\n", "", now, "---\na: 1\n---\n").text)
+    }
+
+    @Test
+    fun `uno que no se puede juntar va entero en el cuerpo`() {
+        for (written in listOf("---\na: [1\n---\nTexto", "---\nno es un campo\n---\nTexto", "---\na: 1\na: 2\n---\nTexto", "---\n{a: 1}\n---\nTexto", "---\nsin cerrar")) {
+            assertEquals("---\nb: 2\n---\n# Junta\n$written\n", NoteTemplate.fill("---\nb: 2\n---\n# Junta\n", "", now, written).text)
+        }
+        // La de la plantilla está rota, o sus tags no lo son.
+        for (yaml in listOf("a: [1", "tags: [con espacio]", "tags: {a: 1}")) {
+            assertEquals("---\n$yaml\n---\n---\nc: 3\n---\nTexto\n", NoteTemplate.fill("---\n$yaml\n---\n", "", now, "---\nc: 3\n---\nTexto").text)
+        }
+    }
+
+    @Test
+    fun `al azar, juntar no pierde ni un campo ni un renglón de lo escrito`() {
+        val random = kotlin.random.Random(11)
+        val fields = listOf("tags: [a, b] # x", "tags:\n  - c\n  - d", "tags: e", "tags:", "estado: hecho", "estado: \"a: b\"", "con:\n  - Ana\n  - Luis", "nota: |\n  uno\n\n  dos", "# suelto", "", "x: {y: 1}", "é: ñ 🎉", "z: &q 1", "w: *q")
+        val body = listOf("# Título", "", "texto", "- [ ] algo", "---", "```", "%%")
+        fun note(chance: Int) = (if (random.nextInt(chance) == 0) "" else "---\n" + fields.shuffled(random).take(random.nextInt(0, 5)).joinToString("") { "$it\n" } + "---\n") + List(random.nextInt(0, 5)) { body.random(random) }.joinToString("\n")
+        fun values(text: String) = Frontmatter.split(text)?.yaml?.let { yaml -> try { YamlNode.parse(yaml).let { root -> if (root == null || root.isNull) emptyMap() else root.takeIf { it.isMap }?.entries("x")?.associate { it.key to it.value.content } } } catch (_: ConfigException) { null } }
+        var joined = 0
+        repeat(100_000) {
+            val written = note(6)
+            val template = note(4)
+            val filled = NoteTemplate.fill(template, "", now, written)
+            val mine = values(written)
+            assertTrue(filled.cursor in 0..filled.text.length)
+            if (written.trimEnd('\n') in filled.text) return@repeat
+            joined++
+            val now = values(filled.text)
+            assertTrue(mine != null && now != null, "<$written> con <$template> da <${filled.text}>")
+            for ((key, value) in mine!!) if (key != "tags") assertEquals(value, now!![key], "$key de <$written> con <$template>")
+            for ((key, value) in values(template).orEmpty()) if (key != "tags" && key !in mine) assertEquals(value, now!![key], "$key de la plantilla <$template>")
+            val tags = TagScanner.tags(filled.text.substring(0, Frontmatter.bodyStart(filled.text)))
+            assertTrue(tags.containsAll(TagScanner.tags(written.substring(0, Frontmatter.bodyStart(written)))), "tags de <$written> en <${filled.text}>")
+            assertTrue(written.substring(Frontmatter.bodyStart(written)).trimEnd('\n') in filled.text, "cuerpo de <$written> en <${filled.text}>")
+        }
+        assertTrue(joined > 10_000, "$joined")
     }
 }

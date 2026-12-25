@@ -3,6 +3,7 @@ package io.github.alexglezfelix.metalmind
 import android.content.Context
 import android.net.Uri
 import io.github.alexglezfelix.metalmind.core.VaultIndex
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,6 +42,15 @@ object Vaults {
             now.index
         }
     }
+
+    /**
+     * Dónde van las páginas de tag, leído del vault ahora: el índice puede ser
+     * todavía el de otra vez, o estar vacío. Usa el disco.
+     *
+     * @throws IOException si no se pudo leer: no se adivina.
+     */
+    fun tagsFolder(context: Context, tree: Uri): String =
+        VaultCache(context.applicationContext, tree).tagsFolder() ?: throw IOException(context.getString(R.string.config_unreadable))
 
     /** Las imágenes del vault, de la última vez que se puso al día. */
     fun images(tree: Uri): VaultImages? = loaded?.takeIf { it.tree == tree }?.images

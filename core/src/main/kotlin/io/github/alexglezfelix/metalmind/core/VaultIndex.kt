@@ -397,10 +397,14 @@ class VaultIndex private constructor(
      * La nota a la que lleva un `[[link]]`: sin el `#encabezado`, con o sin
      * `.md`, por nombre o por ruta (`[[rust]]` o `[[proyectos/rust]]`) y sin
      * distinguir mayúsculas. Si hay varias con ese nombre, la de ruta más
-     * corta, como Obsidian; entre las igual de cortas, la escrita igual, como
-     * Metalmind.
+     * corta, como Obsidian; entre las igual de cortas, la escrita igual y luego
+     * la que está junto a [from], la ruta de la nota que tiene el link, como
+     * Metalmind. Con `./` o `../` es desde la carpeta de [from], y con `/`,
+     * desde la raíz: ahí no vale otra con el mismo nombre.
      */
-    fun resolve(target: String): IndexedNote? = resolveId(target)?.let(::note)
+    fun resolve(target: String, from: String = ""): IndexedNote? = resolveId(target, folderOf(from))?.let(::note)
+
+    private fun folderOf(path: String) = TagName.nfc(path).substringBeforeLast('/', "")
 
     /** Una nota como la busca [resolve]: su ruta sin `.md`, tal cual y en [linkKey]. */
     private class Destination(val id: String, val file: String, val path: String, val key: String) {
@@ -415,15 +419,18 @@ class VaultIndex private constructor(
         }.groupBy { it.key.substringAfterLast('/') }
     }
 
-    private fun resolveId(target: String): String? {
-        val written = TagName.nfc(target.substringBefore('#').substringBefore('^').trim().removeSuffix(".md"))
+    private fun resolveId(target: String, folder: String): String? {
+        val link = TagName.nfc(target.substringBefore('#').substringBefore('^').trim().removeSuffix(".md"))
+        val rooted = link.startsWith("/") || link.startsWith("./") || link.startsWith("../")
+        val written = VaultFiles.absolute(link, folder) ?: return null
         val wanted = linkKey(written)
         if (wanted.isEmpty()) return null
         return destinations[wanted.substringAfterLast('/')].orEmpty()
-            .filter { it.key == wanted || it.key.endsWith("/$wanted") }
+            .filter { it.key == wanted || !rooted && it.key.endsWith("/$wanted") }
             .minWithOrNull(
                 compareBy<Destination> { it.depth }
                     .thenBy { it.path != written && !it.path.endsWith("/$written") }
+                    .thenBy { it.path.substringBeforeLast('/', "") != folder }
                     .thenBy { it.file },
             )?.id
     }
@@ -445,13 +452,15 @@ class VaultIndex private constructor(
         foundBacklinks[id]?.let { return it }
         val note = files[id] ?: return emptyList()
         val name = TagName.nfc(NoteSearch.title(note.path))
-        val leadsHere = HashMap<String, Boolean>()
+        // Por carpeta: el mismo link puede llevar a otra nota.
+        val leadsHere = HashMap<Pair<String, String>, Boolean>()
         val found = ArrayList<Backlink>()
         for ((other, entry) in newestFirst) {
             check()
             if (other == id || !mayLink(entry.text, name)) continue
+            val folder = folderOf(entry.path)
             val lines = NoteMarkdown.parse(entry.text).lines().mapNotNull { line ->
-                val links = line.spans.filter { it is NoteLink && leadsHere.getOrPut(it.target) { resolveId(it.target) == id } }
+                val links = line.spans.filter { it is NoteLink && leadsHere.getOrPut(folder to it.target) { resolveId(it.target, folder) == id } }
                 if (links.isEmpty()) null else BacklinkLine.of(line.text, links.map { it.start until it.end })
             }.toList()
             if (lines.isNotEmpty()) found += Backlink(other, entry.path, lines)
@@ -499,6 +508,7 @@ class VaultIndex private constructor(
     fun write(output: OutputStream) {
         val out = DataOutputStream(output.buffered())
         out.writeInt(FORMAT)
+        out.writeUTF(tagsFolder)
         out.writeInt(files.size)
         for ((id, entry) in files) {
             out.writeUTF(id)
@@ -520,7 +530,10 @@ class VaultIndex private constructor(
 
     companion object {
         /** Sube si cambia el formato o lo que cuenta como tag: la caché vieja se descarta. */
-        private const val FORMAT = 2
+        private const val FORMAT = 3
+
+        /** El de antes de guardar la carpeta de tags: se aprovecha. */
+        private const val WITHOUT_TAGS_FOLDER = 2
 
         /** Más que el límite de lo que se lee de una nota: un largo mayor es basura. */
         private const val MAX_TEXT_BYTES = 8 * 1024 * 1024
@@ -533,9 +546,11 @@ class VaultIndex private constructor(
         /** La caché de [write]; vacío si es de otro formato o está rota (truncada, con basura). */
         fun read(input: InputStream): VaultIndex = try {
             val data = DataInputStream(input.buffered())
-            if (data.readInt() != FORMAT) {
+            val format = data.readInt()
+            if (format != FORMAT && format != WITHOUT_TAGS_FOLDER) {
                 EMPTY
             } else {
+                val tagsFolder = if (format == FORMAT) data.readUTF() else TAG_PAGES
                 val count = data.readInt()
                 val files = HashMap<String, Entry>(count)
                 repeat(count) {
@@ -550,7 +565,7 @@ class VaultIndex private constructor(
                     repeat(data.readInt()) { forms[data.readUTF()] = data.readInt() }
                     files[id] = Entry(modified, size, path, text, forms)
                 }
-                VaultIndex(files)
+                VaultIndex(files, tagsFolder)
             }
         } catch (_: IOException) {
             EMPTY

@@ -59,15 +59,18 @@ object NoteTemplate {
     /**
      * Llena [template] y pone [written], lo que ya había en la captura, donde
      * quedaría el cursor, como `metalmind add --template`: nada de lo escrito se
-     * pierde. [tags] van a su `tags:`, tras los que ya tenga.
+     * pierde. Si lo escrito tiene su frontmatter, como al cambiar de plantilla,
+     * se juntan los dos ([joined]). [tags] van a su `tags:`, tras los que ya tenga.
      */
     fun fill(template: String, title: String, now: ZonedDateTime, written: String = "", tags: List<String> = emptyList()): Filled {
         // El campo de texto usa `\n`; un BOM sería un carácter invisible al principio.
-        val (plain, problems) = expand(template.removePrefix("\uFEFF").replace("\r\n", "\n")) { value(it, title, now) }
+        val (expanded, problems) = expand(template.removePrefix("\uFEFF").replace("\r\n", "\n")) { value(it, title, now) }
+        val join = joined(expanded, written)
+        val plain = join ?: expanded
         val tagged = TagsField.with(plain, tags)
         val text = tagged ?: plain
         val cursor = firstGap(text)
-        val body = written.trimEnd('\n', '\r')
+        val body = (if (join == null) written else written.substring(Frontmatter.bodyStart(written))).trimEnd('\n', '\r')
         if (body.isBlank()) return Filled(text, cursor, problems, tagged == null)
         val before = text.substring(0, cursor)
         var after = text.substring(cursor)
@@ -80,6 +83,44 @@ object NoteTemplate {
         val end = before.length + lead.length + body.length
         val whole = (before + lead + body + "\n" + after).trimEnd('\n') + "\n"
         return Filled(whole, end, problems, tagged == null)
+    }
+
+    /**
+     * [template] con un solo frontmatter: el de [written], tal como está, y
+     * después los campos que solo tiene el de la plantilla. Los tags son los de
+     * los dos. `null` si lo escrito no tiene, o si alguno está escrito de una
+     * forma que no se puede juntar: entonces lo escrito va entero en el cuerpo.
+     */
+    private fun joined(template: String, written: String): String? {
+        val mine = Frontmatter.split(written) ?: return null
+        val known = fields(mine.yaml) ?: return null
+        val other = Frontmatter.split(template)
+        val rest = StringBuilder()
+        if (other != null) {
+            val fields = fields(other.yaml) ?: return null
+            // Lo que va antes del primero, que solo puede ser un comentario, también.
+            rest.append(other.yaml, 0, fields.values.firstOrNull()?.first ?: other.yaml.length)
+            for ((key, at) in fields) if (key !in known) rest.append(other.yaml, at.first, at.last + 1)
+        }
+        val text = "---\n" + mine.yaml + rest + "---\n" + template.substring(Frontmatter.bodyStart(template))
+        val tags = other?.let { TagsField.read(it.yaml) ?: return null }.orEmpty()
+        // Leído otra vez, que siga valiendo: un campo pudo usar algo de otro que ya no está.
+        return TagsField.with(text, tags)?.takeIf { done -> Frontmatter.split(done)?.let { fields(it.yaml) } != null }
+    }
+
+    /** Las claves del primer nivel de [yaml] y lo que ocupa cada una, hasta la siguiente; `null` si no va una por renglón. */
+    private fun fields(yaml: String): Map<String, IntRange>? {
+        val entries = try {
+            val root = YamlNode.parse(yaml)
+            if (root == null || root.isNull) return emptyMap()
+            if (!root.isBlockMap) return null
+            root.entries("la nota")
+        } catch (_: ConfigException) {
+            return null
+        }
+        if (entries.any { it.column != 0 }) return null
+        val starts = entries.map { yaml.offsetByCodePoints(0, it.start ?: return null) }
+        return entries.withIndex().associate { (n, entry) -> entry.key to (starts[n] until (starts.getOrNull(n + 1) ?: yaml.length)) }
     }
 
     /**
