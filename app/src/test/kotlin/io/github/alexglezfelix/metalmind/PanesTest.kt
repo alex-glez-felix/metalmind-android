@@ -8,12 +8,12 @@ import kotlin.test.assertTrue
 
 class PanesTest {
     @Test
-    fun `guardar flota si hay alto, y si no va en la barra`() {
+    fun `con poco alto, la captura lleva una sola barra`() {
         // Un teléfono de pie con teclado, y acostado sin él.
-        assertFalse(Panes.saveInToolbar(480f))
-        assertFalse(Panes.saveInToolbar(360f))
+        assertFalse(Panes.short(480f))
+        assertFalse(Panes.short(360f))
         // Acostado con teclado.
-        assertTrue(Panes.saveInToolbar(170f))
+        assertTrue(Panes.short(170f))
     }
 
     @Test
