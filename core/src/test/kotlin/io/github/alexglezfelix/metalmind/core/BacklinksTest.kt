@@ -109,4 +109,45 @@ class BacklinksTest {
         println("backlinks con 3000 notas: todas $all ms, ninguna $none ms")
         assertTrue(all < 10_000 && none < 2_000, "$all ms, $none ms")
     }
+
+    // Los de la cuarta revisión: un link relativo lleva a la de su carpeta, y no a otra del mismo nombre.
+
+    private fun vault(vararg notes: Pair<String, String>): VaultIndex {
+        val texts = notes.toMap()
+        return VaultIndex.EMPTY.refresh(notes.mapIndexed { n, (path, _) -> NoteFile(path, n.toLong(), 1) }) { texts[it.path] }
+    }
+
+    @Test
+    fun `un link relativo es desde la carpeta de su nota`() {
+        val index = vault("plan.md" to "", "a/plan.md" to "", "a/indice.md" to "[Plan](./plan.md)", "a/b/x.md" to "[[../plan]] y [Plan](../../plan.md)")
+        assertEquals(listOf("a/b/x.md", "a/indice.md"), index.backlinks("a/plan.md").map { it.path })
+        assertEquals(listOf("a/b/x.md"), index.backlinks("plan.md").map { it.path })
+        for ((target, from, path) in listOf(
+            Triple("./plan.md", "a/indice.md", "a/plan.md"),
+            Triple("./Plan", "indice.md", "plan.md"),
+            Triple("../plan.md#Hoy", "a/b/x.md", "a/plan.md"),
+            Triple("../../plan", "a/b/x.md", "plan.md"),
+            Triple("/plan.md", "a/indice.md", "plan.md"),
+            Triple("./b/x", "a/indice.md", "a/b/x.md"),
+            // Sin carpeta, como siempre: la de menos carpetas.
+            Triple("plan", "a/indice.md", "plan.md"),
+            // Sale del vault, o ahí no hay ninguna.
+            Triple("../../../plan", "a/b/x.md", null),
+            Triple("./plan", "a/b/x.md", null),
+            Triple("/x", "a/indice.md", null),
+        )) assertEquals(path, index.resolve(target, from)?.path, "$target en $from")
+    }
+
+    @Test
+    fun `si empatan, la que está junto a la nota`() {
+        val index = vault("a/plan.md" to "", "b/plan.md" to "", "b/indice.md" to "ver [[plan]]", "c/otra.md" to "[[plan]]")
+        assertEquals(listOf("b/indice.md"), index.backlinks("b/plan.md").map { it.path })
+        assertEquals(listOf("c/otra.md"), index.backlinks("a/plan.md").map { it.path })
+    }
+
+    @Test
+    fun `una carpeta con acentos de Mac`() {
+        val index = vault("plan.md" to "", "Mu\u0301sica/plan.md" to "")
+        assertEquals("Mu\u0301sica/plan.md", index.resolve("./plan", "Mu\u0301sica/nota.md")?.path)
+    }
 }

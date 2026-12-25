@@ -50,7 +50,7 @@ Las mismas del escritorio: notas `.md` en la carpeta `plantillas/` del vault, co
 
 - **Elegir una**: mantén pulsado **+** en Inicio, o toca la hoja en la barra de la captura. La fecha y la hora se llenan solas y el cursor queda en la primera sección vacía, como en el escritorio.
 - **El nombre**: si la plantilla usa `{{title}}`, se pide antes, y es también el nombre del archivo tal como se escribe: `Backend senior` → `Backend senior.md`, en la misma carpeta que las capturas. Mientras tanto se ve arriba. Si la plantilla no lo usa, el nombre sale del texto, como en cualquier captura.
-- **Si ya había algo escrito**, no se pierde: queda dentro de la plantilla, donde iría el cursor (como `metalmind add --template`), y se puede *Deshacer*.
+- **Si ya había algo escrito**, no se pierde: queda dentro de la plantilla, donde iría el cursor (como `metalmind add --template`), y se puede *Deshacer*. Si ya tenía propiedades entre rayas `---`, por ejemplo de otra plantilla, quedan arriba con las de la nueva: los tags se suman y, si una propiedad está en las dos, vale la escrita.
 - **Cambiar de idea**: con la plantilla recién puesta, elegir otra la reemplaza, y salir sin escribir nada no la deja de borrador.
 
 | Variable | Da |
@@ -167,7 +167,7 @@ Las notas se abren para leer, con el markdown renderizado como en la vista de le
 - **Índice** (el botón de la lista, arriba): los encabezados de la nota; tocar uno lleva a él. No sale si hay menos de dos. Un link a un título de la misma nota (`[[#Título]]`) también lleva a él.
 - **Quién la enlaza**: al final, las notas con algún link a esta y el renglón donde está. Tocar una la abre y Atrás vuelve al mismo sitio. Cuentan los mismos links que se pueden tocar, con las mismas reglas (los del frontmatter, no).
 - Un `#tag` busca las notas con ese tag.
-- Un `[[link]]` (o `[texto](otra-nota.md)`) abre la nota a la que apunta, por nombre o ruta, sin distinguir mayúsculas. Con alias (`[[nota|texto]]`) se ve el alias.
+- Un `[[link]]` (o `[texto](otra-nota.md)`) abre la nota a la que apunta, por nombre o ruta, sin distinguir mayúsculas. Con `./` o `../` es desde la carpeta de la nota, y con `/`, desde la carpeta elegida: si ahí no hay ninguna, lo dice y no abre otra con el mismo nombre. Con alias (`[[nota|texto]]`) se ve el alias.
 - Los links a la web (`[texto](https://…)`, `<https://…>` o una URL suelta) se abren en el navegador.
 - El texto se puede seleccionar y copiar (sin las marcas de markdown; una fórmula se copia como su LaTeX). Una selección no pasa de lo que cabe en pantalla: al alejarse de donde empieza, se pierde.
 

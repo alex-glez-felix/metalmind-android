@@ -33,7 +33,7 @@ object TagsField {
     }
 
     /** Los tags de [yaml], sin `#`; `null` si está roto o alguno no lo es. */
-    private fun read(yaml: String): List<String>? {
+    internal fun read(yaml: String): List<String>? {
         val field = try {
             val root = YamlNode.parse(yaml)
             if (root == null || root.isNull) return emptyList()

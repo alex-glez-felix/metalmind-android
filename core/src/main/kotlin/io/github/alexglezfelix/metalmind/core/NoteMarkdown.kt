@@ -886,18 +886,9 @@ object NoteMarkdown {
             return parenClose + 1
         }
 
-        /** `carpeta/Otra%20nota.md#sección` → `carpeta/Otra nota`. */
-        private fun noteTarget(destination: String): String? {
-            val path = destination.substringBefore('#').substringBefore('?')
-            // Sin `../`: la nota se busca por su nombre o el final de su ruta.
-            var target = percentDecoded(path)
-            while (true) {
-                val shorter = target.removePrefix("./").removePrefix("../").removePrefix("/")
-                if (shorter == target) break
-                target = shorter
-            }
-            return target.ifBlank { null }
-        }
+        /** `../Otra%20nota.md#sección` → `../Otra nota.md`: desde dónde es lo dice [VaultIndex.resolve]. */
+        private fun noteTarget(destination: String): String? =
+            percentDecoded(destination.substringBefore('#').substringBefore('?')).ifBlank { null }
 
         private fun percentDecoded(path: String): String = try {
             java.net.URLDecoder.decode(path.replace("+", "%2B"), "UTF-8")

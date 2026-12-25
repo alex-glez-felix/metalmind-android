@@ -168,7 +168,7 @@ fun TagScreen(
     fun save() {
         saving = true
         scope.launch {
-            val result = saveTagPage(context, tree, index.tagsFolder, details, changes)
+            val result = saveTagPage(context, tree, details, changes)
             saving = false
             when (result) {
                 TagSaved.Done -> {
@@ -335,12 +335,12 @@ fun TagScreen(
 }
 
 /** Escribe [changes] en la página del tag, o la crea con ellos. */
-private suspend fun saveTagPage(context: Context, tree: Uri, folder: String, tag: VaultIndex.TagDetails, changes: List<PageChange>): TagSaved =
+private suspend fun saveTagPage(context: Context, tree: Uri, tag: VaultIndex.TagDetails, changes: List<PageChange>): TagSaved =
     withContext(NonCancellable + Editing.disk) {
         try {
             val page = tag.pageId
             if (page == null) {
-                val created = NewFile.create(SafNoteFolder(context.contentResolver, tree).subfolder(folder), tag.name, TagPageEdit.create(changes))
+                val created = NewFile.create(SafNoteFolder(context.contentResolver, tree).subfolder(Vaults.tagsFolder(context, tree)), tag.name, TagPageEdit.create(changes))
                 return@withContext if (created) TagSaved.Done else TagSaved.Changed
             }
             when (val result = Editing.get(context).change(Appending.uri(tree, page), NoteEdit.PageFields(tag.page, changes))) {

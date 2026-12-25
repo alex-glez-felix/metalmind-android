@@ -136,7 +136,8 @@ class SearchState(
 
     /** Sigue un `[[link]]`. `false` si no hay ninguna nota así. */
     fun follow(target: String): Boolean {
-        val note = index?.resolve(target) ?: return false
+        val from = openNote?.let { index?.note(it)?.path }.orEmpty()
+        val note = index?.resolve(target, from) ?: return false
         opened = opened + note.id
         return true
     }

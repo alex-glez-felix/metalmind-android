@@ -252,7 +252,7 @@ private fun VaultBrowser(
             onCreate = { name ->
                 namingTag = false
                 scope.launch {
-                    val error = createTagPage(context, tree, index.tagsFolder, name)
+                    val error = createTagPage(context, tree, name)
                     if (error != null) {
                         drawer.close()
                         snackbar.showSnackbar(writeFailed.format(error), duration = SnackbarDuration.Long)
@@ -368,7 +368,7 @@ private fun VaultBrowser(
                 // Por su alias lleva al tag, con el nombre del tag.
                 onTag = { stack = stack.open(Place.Notes(NoteSource.Tagged(vault.index?.knownTag(it) ?: it))) },
                 onLink = { target ->
-                    val note = vault.index?.resolve(target)
+                    val note = vault.index?.let { it.resolve(target, it.note(id)?.path.orEmpty()) }
                     if (note != null) {
                         stack = stack.open(Place.Note(note.id))
                     } else {
@@ -426,9 +426,9 @@ private fun VaultBrowser(
  * Crea la página vacía de un tag, como el escritorio. Si justo apareció, el tag
  * ya existe, que es lo que se quería. Devuelve por qué no se pudo, o `null`.
  */
-private suspend fun createTagPage(context: Context, tree: Uri, folder: String, name: String): String? = withContext(Dispatchers.IO) {
+private suspend fun createTagPage(context: Context, tree: Uri, name: String): String? = withContext(Dispatchers.IO) {
     try {
-        NewFile.create(SafNoteFolder(context.contentResolver, tree).subfolder(folder), name, "")
+        NewFile.create(SafNoteFolder(context.contentResolver, tree).subfolder(Vaults.tagsFolder(context, tree)), name, "")
         null
     } catch (e: CancellationException) {
         throw e
