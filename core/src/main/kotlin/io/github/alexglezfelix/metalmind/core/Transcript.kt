@@ -27,21 +27,17 @@ object Transcript {
         .replace(Regex("""\s+"""), " ")
         .trim()
 
-    /** El texto tras poner [transcript] en lugar de la selección, y dónde queda el cursor. */
+    /** Lo que se escribe, y dónde queda el cursor dentro de eso. */
     data class Inserted(val text: String, val cursor: Int)
 
     /**
-     * Pone [transcript] donde está el cursor (o en lugar de lo seleccionado),
-     * con un espacio a cada lado si hace falta para no pegarlo a una palabra.
+     * [transcript] para ponerlo entre [before] y [after], los caracteres de los
+     * lados (`null`, ninguno): con un espacio donde haga falta para no pegarlo a
+     * una palabra.
      */
-    fun insert(text: String, selectionStart: Int, selectionEnd: Int, transcript: String): Inserted {
-        val start = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
-        val end = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
-        val before = text.substring(0, start)
-        val after = text.substring(end)
-        val lead = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
-        val trail = if (after.isNotEmpty() && !after.first().isWhitespace()) " " else ""
-        val inserted = lead + transcript + trail
-        return Inserted(before + inserted + after, before.length + lead.length + transcript.length)
+    fun between(before: Char?, after: Char?, transcript: String): Inserted {
+        val lead = if (before != null && !before.isWhitespace()) " " else ""
+        val trail = if (after != null && !after.isWhitespace()) " " else ""
+        return Inserted(lead + transcript + trail, lead.length + transcript.length)
     }
 }

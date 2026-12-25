@@ -47,11 +47,12 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
 /**
- * El campo donde se edita una nota entera. Es un `EditText` y no un campo de
- * Compose, que con una nota larga tarda más de un segundo por tecla (docs/edicion.md §8).
+ * El campo donde se edita una nota entera, y el de la captura. Es un
+ * `EditText` y no un campo de Compose, que con un texto largo tarda más de un
+ * segundo por tecla (docs/edicion.md §8).
  *
  * Compose solo se entera de lo poco que cambia fuera del campo ([query],
- * [changes]): así una tecla no vuelve a armar la pantalla.
+ * [changes], [blank]): así una tecla no vuelve a armar la pantalla.
  */
 @Stable
 class EditorState(text: String, cursor: Int) {
@@ -61,6 +62,14 @@ class EditorState(text: String, cursor: Int) {
 
     /** Sube con cada cambio del texto. */
     var changes by mutableIntStateOf(0)
+        private set
+
+    /** Sube también con los que no escribió la persona. */
+    var revision by mutableIntStateOf(0)
+        private set
+    var empty by mutableStateOf(text.isEmpty())
+        private set
+    var blank by mutableStateOf(text.isBlank())
         private set
 
     /** Lo que se puede deshacer dura mientras la nota siga abierta. */
@@ -77,6 +86,9 @@ class EditorState(text: String, cursor: Int) {
     /** Una copia de lo escrito. */
     val text: String get() = view?.text?.toString() ?: kept
     val cursor: Int get() = view?.selectionEnd ?: keptCursor
+
+    /** Si dice justo [other], sin copiar lo escrito. */
+    fun says(other: String): Boolean = (view?.text ?: kept).let { it.length == other.length && it.contentEquals(other) }
 
     /** En qué renglón está el cursor, desde cero. */
     val cursorLine: Int get() = text.let { all -> (0 until cursor.coerceAtMost(all.length)).count { all[it] == '\n' } }
@@ -103,6 +115,47 @@ class EditorState(text: String, cursor: Int) {
     /** Pone lo elegido en vez de lo que se estaba escribiendo. */
     fun accept(name: String) = edit { query?.accept(name) }
 
+    /** Escribe [text] en vez de lo seleccionado, con el cursor detrás. */
+    fun insert(text: String) = insert { _, _, _ -> text to text.length }
+
+    /**
+     * Lo mismo con lo que diga [make] según lo que hay y la selección, y el
+     * cursor donde diga. Se puede deshacer. También sin campo: una nota abierta
+     * al lado lo quita.
+     */
+    fun insert(make: (CharSequence, Int, Int) -> Pair<String, Int>) {
+        val field = view
+        if (field == null) {
+            val at = keptCursor.coerceIn(0, kept.length)
+            val (text, cursor) = make(kept, at, at)
+            kept = kept.replaceRange(at, at, text)
+            keptCursor = at + cursor
+            looked(kept)
+            return
+        }
+        // Al revés cuando se seleccionó hacia atrás.
+        val start = minOf(field.selectionStart, field.selectionEnd)
+        val end = maxOf(field.selectionStart, field.selectionEnd)
+        val (text, cursor) = make(field.text, start, end)
+        inserting = true
+        field.apply(LocalEdit(start, end, text, start + cursor, start + cursor))
+        inserting = false
+    }
+
+    /** Otro texto, con el cursor en [cursor]: lo que se estaba escribiendo ya no está. */
+    fun show(text: String, cursor: Int = text.length) {
+        replaceAll(text)
+        val at = cursor.coerceIn(0, text.length)
+        val field = view
+        if (field == null) {
+            keptCursor = at
+            return
+        }
+        field.setSelection(at)
+        // Que el teclado olvide la palabra a medias: al seguir, la escribiría otra vez.
+        field.context.getSystemService(InputMethodManager::class.java).restartInput(field)
+    }
+
     /** Cambia el texto por [text], tocando solo lo que es distinto: el cursor sigue donde estaba. */
     fun replaceAll(text: String) {
         // Deshacer a través de lo que llegó de fuera lo quitaría, y las posiciones ya son otras. También sin
@@ -113,6 +166,7 @@ class EditorState(text: String, cursor: Int) {
         if (field == null) {
             kept = text
             keptCursor = keptCursor.coerceIn(0, text.length)
+            looked(text)
             return
         }
         val old = field.text
@@ -125,6 +179,7 @@ class EditorState(text: String, cursor: Int) {
         silent = true
         old.replace(head, old.length - tail, text, head, text.length - tail)
         silent = false
+        looked(field.text)
         selectionChanged(field)
     }
 
@@ -141,6 +196,9 @@ class EditorState(text: String, cursor: Int) {
 
     /** Un cambio que no escribió la persona. */
     internal var silent = false
+
+    /** Algo que no salió del teclado: un salto no es un Enter. */
+    internal var inserting = false
 
     /** Deshaciendo o rehaciendo: ya está en la historia. */
     internal var replaying = false
@@ -175,8 +233,15 @@ class EditorState(text: String, cursor: Int) {
         view = null
     }
 
-    internal fun textChanged() {
+    internal fun textChanged(text: CharSequence) {
         changes++
+        looked(text)
+    }
+
+    private fun looked(text: CharSequence) {
+        revision++
+        empty = text.isEmpty()
+        blank = text.isBlank()
     }
 
     internal fun selectionChanged(field: EditText) {
@@ -225,19 +290,29 @@ fun rememberSuggestions(editor: EditorState, index: VaultIndex): (@Composable ()
     }
 }
 
+/** [onShortcut] ve antes las teclas con Ctrl y Esc; las que no usa siguen su camino. */
 @Composable
-fun EditorField(state: EditorState, onSave: () -> Unit, modifier: Modifier = Modifier) {
+fun EditorField(
+    state: EditorState,
+    onSave: () -> Unit,
+    modifier: Modifier = Modifier,
+    reading: Reading = LocalReading.current,
+    placeholder: String = "",
+    onShortcut: (KeyEvent) -> Boolean = { false },
+) {
     val look = LocalLook.current
-    val reading = LocalReading.current
     val accent = MaterialTheme.colorScheme.primary
+    val faint = MaterialTheme.colorScheme.onSurfaceVariant
     val style = reading.of(MaterialTheme.typography.bodyLarge)
     AndroidView(
         factory = { NoteEditText(it, state) },
         update = { field ->
             field.onSave = onSave
+            field.onShortcut = onShortcut
+            if (field.hint?.toString().orEmpty() != placeholder) field.hint = placeholder
             field.setTextColor(look.note.text.toArgb())
             field.highlightColor = accent.copy(alpha = 0.3f).toArgb()
-            field.setHintTextColor(accent.toArgb())
+            field.setHintTextColor(faint.toArgb())
             field.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.fontSize.value)
             field.setLineSpacing(0f, 1.2f)
             field.tintHandles(accent.toArgb())
@@ -252,6 +327,7 @@ fun EditorField(state: EditorState, onSave: () -> Unit, modifier: Modifier = Mod
 @SuppressLint("AppCompatCustomView", "ViewConstructor")
 internal class NoteEditText(context: Context, private val state: EditorState) : EditText(context) {
     var onSave: () -> Unit = {}
+    var onShortcut: (KeyEvent) -> Boolean = { false }
 
     /** `super` llama a [onSelectionChanged] antes de que esto exista. */
     private val ready = true
@@ -323,6 +399,12 @@ internal class NoteEditText(context: Context, private val state: EditorState) : 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
         super.onKeyDown(keyCode, event) || keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
 
+    /** Antes que el campo: Esc sin usar es Atrás para Android. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val asks = event.action == KeyEvent.ACTION_DOWN && (event.isCtrlPressed || event.keyCode == KeyEvent.KEYCODE_ESCAPE)
+        return asks && onShortcut(event) || super.dispatchKeyEvent(event)
+    }
+
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         @Suppress("SENSELESS_COMPARISON")
@@ -370,7 +452,7 @@ internal class NoteEditText(context: Context, private val state: EditorState) : 
             if (state.silent || state.replaying) return
             state.history.edited(start, removed, s.substring(start, start + count), SystemClock.uptimeMillis(), joined = continuing)
             state.historyChanged()
-            if (!continuing && LocalEdits.typedBreak(s, start, count, composing)) broke = start + count
+            if (!continuing && !state.inserting && LocalEdits.typedBreak(s, start, count, composing)) broke = start + count
         }
 
         override fun afterTextChanged(s: Editable) {
@@ -384,7 +466,7 @@ internal class NoteEditText(context: Context, private val state: EditorState) : 
                 }
             }
             if (!continuing && !state.silent && state.uses(this@NoteEditText)) {
-                state.textChanged()
+                state.textChanged(s)
                 state.selectionChanged(this@NoteEditText)
             }
         }
