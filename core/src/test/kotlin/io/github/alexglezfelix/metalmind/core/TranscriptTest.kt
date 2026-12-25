@@ -36,27 +36,14 @@ class TranscriptTest {
 
     @Test
     fun `en un campo vacío queda solo el texto`() {
-        assertEquals(Transcript.Inserted("Hola.", 5), Transcript.insert("", 0, 0, "Hola."))
+        assertEquals(Transcript.Inserted("Hola.", 5), Transcript.between(null, null, "Hola."))
     }
 
     @Test
-    fun `al final de una palabra agrega un espacio`() {
-        assertEquals(Transcript.Inserted("Idea: hola", 10), Transcript.insert("Idea:", 5, 5, "hola"))
-    }
-
-    @Test
-    fun `en medio del texto separa de los dos lados`() {
-        assertEquals(Transcript.Inserted("antes hola después", 10), Transcript.insert("antesdespués", 5, 5, "hola"))
-    }
-
-    @Test
-    fun `reemplaza lo seleccionado`() {
-        assertEquals(Transcript.Inserted("una hola nota", 8), Transcript.insert("una XXX nota", 4, 7, "hola"))
-        assertEquals(Transcript.Inserted("una hola nota", 8), Transcript.insert("una XXX nota", 7, 4, "hola"))
-    }
-
-    @Test
-    fun `tras un salto de línea no agrega espacio`() {
-        assertEquals(Transcript.Inserted("título\nhola", 11), Transcript.insert("título\n", 7, 7, "hola"))
+    fun `se separa de las palabras de los lados`() {
+        assertEquals(Transcript.Inserted(" hola", 5), Transcript.between(':', null, "hola"))
+        assertEquals(Transcript.Inserted(" hola ", 5), Transcript.between('s', 'd', "hola"))
+        assertEquals(Transcript.Inserted("hola", 4), Transcript.between(' ', ' ', "hola"))
+        assertEquals(Transcript.Inserted("hola", 4), Transcript.between('\n', '\n', "hola"))
     }
 }

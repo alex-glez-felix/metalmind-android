@@ -1,7 +1,9 @@
 package io.github.alexglezfelix.metalmind
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -15,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -31,18 +32,18 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -50,7 +51,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -58,13 +58,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -82,6 +78,8 @@ import io.github.alexglezfelix.metalmind.core.StartScreen
 import io.github.alexglezfelix.metalmind.core.Transcript
 import io.github.alexglezfelix.metalmind.core.VaultIndex
 import io.github.alexglezfelix.metalmind.core.Writing
+import java.io.File
+import java.io.IOException
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
 import kotlin.coroutines.cancellation.CancellationException
@@ -201,6 +199,41 @@ private class CaptureEntry(
     fun takeAsked(): Boolean = asked.also { asked = false }
 }
 
+/**
+ * Lo escrito, para que reviva con la captura si Android mata la app. Android
+ * pasa ese estado por un búfer de 1 MB para toda la app, y un texto más largo la
+ * cerraría: ese va en un archivo, y aquí solo de cuál se trata.
+ */
+private fun captureSaver(context: Context, kind: CaptureDraft.Kind, initial: String): Saver<EditorState, Any> {
+    val long = File(context.applicationContext.noBackupFilesDir, "${kind.file}-larga.md")
+    return listSaver(
+        save = {
+            val text = it.text
+            if (text.length <= MAX_SAVED) {
+                listOf(text, it.cursor)
+            } else {
+                try {
+                    long.writeText(text)
+                } catch (_: IOException) {
+                    // Queda el borrador.
+                }
+                listOf(text.hashCode(), it.cursor)
+            }
+        },
+        restore = { (saved, cursor) ->
+            val text = saved as? String ?: try {
+                // Otra captura pudo dejar ahí la suya.
+                long.readText().takeIf { it.hashCode() == saved }
+            } catch (_: IOException) {
+                null
+            }
+            EditorState(text ?: initial, if (text == null) initial.length else cursor as Int)
+        },
+    )
+}
+
+private const val MAX_SAVED = 100_000
+
 /** [CaptureTemplate], para que gire o reviva con la captura. */
 private val appliedSaver = listSaver<CaptureTemplate?, String?>(
     save = { it?.run { listOf(before.text, before.name, filled.text, filled.name) }.orEmpty() },
@@ -246,14 +279,11 @@ private fun CaptureScreen(
         }
     }
     // Con el cursor al final, para seguir escribiendo después de lo compartido o del borrador.
-    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue(initial.text, TextRange(initial.text.length)))
-    }
-    val text = field.text
+    val editor = rememberSaveable(saver = remember { captureSaver(context, entry.kind, initial.text) }) { EditorState(initial.text, initial.text.length) }
     // El nombre del archivo, si lo pidió una plantilla; si no, sale del texto.
     var noteName by rememberSaveable { mutableStateOf(initial.name) }
     var applied by rememberSaveable(stateSaver = appliedSaver) { mutableStateOf(null) }
-    if (text.isEmpty() && entry.kind == CaptureDraft.Kind.Note && (noteName != null || applied != null)) {
+    if (editor.empty && entry.kind == CaptureDraft.Kind.Note && (noteName != null || applied != null)) {
         // Se borró todo: es otra nota.
         SideEffect {
             noteName = null
@@ -262,10 +292,16 @@ private fun CaptureScreen(
     }
 
     /** Lo escrito de verdad: una plantilla puesta y sin tocar no cuenta. */
-    fun own(): Writing = Writing(field.text, noteName).let { applied?.own(it) ?: it }
+    fun own(): Writing = Writing(editor.text, noteName).let { applied?.own(it) ?: it }
 
     // La nota del día nace al escribir algo: la plantilla sola no la crea.
-    val canSave = if (isDaily) own().text.isNotBlank() else text.isNotBlank()
+    val canSave by remember {
+        derivedStateOf {
+            val template = applied
+            // Se mira en cada tecla: sin copiar lo escrito.
+            if (isDaily && template != null && editor.revision >= 0 && editor.says(template.filled.text)) template.before.text.isNotBlank() else !editor.blank
+        }
+    }
 
     // Lo compartido no es el borrador: se guarda o se descarta en el momento.
     // Ya guardado y cerrándose, tampoco: el teclado puede entregar otra vez lo que componía.
@@ -301,15 +337,13 @@ private fun CaptureScreen(
     val search = rememberSearchState(current)
     val pins = rememberPins(current)
     val tags = search.index ?: VaultIndex.EMPTY
-    val captureFocus = remember { FocusRequester() }
-    val completions = rememberCompletions(field, tags) { field = it }
+    val completions = rememberSuggestions(editor, tags)
 
     // La nota de voz: lo transcrito va donde está el cursor.
     val voice = rememberVoiceCapture(
         folder = current,
         onText = { transcript ->
-            val done = Transcript.insert(field.text, field.selection.start, field.selection.end, transcript)
-            field = TextFieldValue(done.text, TextRange(done.cursor))
+            editor.insert { text, start, end -> Transcript.between(text.getOrNull(start - 1), text.getOrNull(end), transcript).let { it.text to it.cursor } }
             // Puede llegar con la app ya en segundo plano.
             keepDraft()
         },
@@ -322,7 +356,7 @@ private fun CaptureScreen(
     if (startVoice) LaunchedEffect(Unit) { voice.mic() }
 
     val away = rememberAway { stale ->
-        val idle = text.isBlank() && entry.kind == CaptureDraft.Kind.Note && search.openNote == null && !voice.session.busy && voice.flow.step == VoiceStep.None
+        val idle = editor.blank && entry.kind == CaptureDraft.Kind.Note && search.openNote == null && !voice.session.busy && voice.flow.step == VoiceStep.None
         when {
             // Con dos paneles, una nota abierta taparía la captura que se pidió.
             entry.takeAsked() -> search.closeNotes()
@@ -352,14 +386,15 @@ private fun CaptureScreen(
 
     fun fillTemplate(name: String, title: String?) {
         val source = template(name) ?: return
-        val before = Triple(field, noteName, applied)
         val base = own()
+        val (cursor, template) = editor.cursor to applied
+        val written = Writing(editor.text, noteName)
         val brings = tagsFor(name)
         val filled = NoteTemplate.fill(source, title.orEmpty(), ZonedDateTime.now(), base.text, brings)
         // La del día ya tiene su lugar.
         noteName = if (isDaily) base.name else title ?: base.name
         applied = CaptureTemplate(base, Writing(filled.text, noteName))
-        field = TextFieldValue(filled.text, TextRange(filled.cursor))
+        editor.show(filled.text, filled.cursor)
         backToText = true
         scope.launch {
             if (filled.problems.isNotEmpty()) {
@@ -367,18 +402,18 @@ private fun CaptureScreen(
                 snackbar.showSnackbar(problemFormat.format(written), duration = SnackbarDuration.Long)
             }
             if (filled.withoutTags) snackbar.showSnackbar(withoutTags.format(brings.joinToString(" ") { "#$it" }), duration = SnackbarDuration.Long)
-            if (base.text.isBlank() || field.text != filled.text) return@launch
+            if (base.text.isBlank() || !editor.says(filled.text)) return@launch
             // Si se sigue escribiendo, deshacer se llevaría lo nuevo: el aviso se va.
             val typing = launch {
-                snapshotFlow { field.text }.first { it != filled.text }
+                snapshotFlow { editor.revision }.first { !editor.says(filled.text) }
                 snackbar.currentSnackbarData?.dismiss()
             }
             val result = snackbar.showSnackbar(wrapped, actionLabel = undo, duration = SnackbarDuration.Long)
             typing.cancel()
-            if (result == SnackbarResult.ActionPerformed && field.text == filled.text) {
-                field = before.first
-                noteName = before.second
-                applied = before.third
+            if (result == SnackbarResult.ActionPerformed && editor.says(filled.text)) {
+                editor.show(written.text, cursor)
+                noteName = written.name
+                applied = template
             }
         }
     }
@@ -439,12 +474,10 @@ private fun CaptureScreen(
         )
     }
     // Al cerrar la lista o el nombre, a escribir: cuando la ventana recupera el foco.
-    val keyboard = LocalSoftwareKeyboardController.current
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(backToText, windowFocused) {
         if (!backToText || !windowFocused || search.openNote != null) return@LaunchedEffect
-        captureFocus.requestFocus()
-        keyboard?.show()
+        editor.focus()
         backToText = false
     }
 
@@ -478,7 +511,7 @@ private fun CaptureScreen(
     fun save() {
         if (saving || !canSave) return
         saving = true
-        val toSave = text
+        val toSave = editor.text
         val name = noteName
         scope.launch {
             val outcome = withContext(Dispatchers.IO) {
@@ -535,8 +568,8 @@ private fun CaptureScreen(
                         return@launch
                     }
                     // Solo se borra si no se escribió nada más mientras se guardaba.
-                    if (field.text == toSave) {
-                        field = TextFieldValue()
+                    if (editor.says(toSave)) {
+                        editor.show("")
                         noteName = null
                         applied = null
                     }
@@ -614,15 +647,12 @@ private fun CaptureScreen(
                             completions != null -> completions
                             isTemplate -> {
                                 {
-                                    TemplateVariables { variable ->
-                                        val (start, end) = field.selection.min to field.selection.max
-                                        field = TextFieldValue(text.replaceRange(start, end, variable), TextRange(start + variable.length))
-                                    }
+                                    TemplateVariables { variable -> editor.insert(variable) }
                                 }
                             }
                             else -> null
                         },
-                        onFormat = { field = it.apply(field) },
+                        onFormat = editor::format,
                         // Una lambda y no `::save`: Compose da por iguales dos referencias
                         // aunque hayan capturado otro texto, y guardaría el de antes.
                         onSave = if (canSave && saveInToolbar) ({ save() }) else null,
@@ -636,13 +666,22 @@ private fun CaptureScreen(
                     }
                 },
             ) { padding ->
-                CaptureField(
-                    value = field,
-                    onValueChange = { field = continueList(field, it) },
-                    onSave = ::save,
-                    onSearch = onSearch,
-                    onFormat = { field = it.apply(field) },
-                    focus = captureFocus,
+                LaunchedEffect(Unit) { editor.focus() }
+                // Enter escribe un salto de línea, también en el teclado en pantalla;
+                // se guarda con el botón o, con teclado físico, Ctrl+Enter.
+                EditorField(
+                    editor,
+                    onSave = { save() },
+                    modifier = Modifier.padding(padding).fillMaxSize(),
+                    // El tamaño de la app, no el de las notas.
+                    reading = CAPTURE_READING,
+                    onShortcut = { event ->
+                        when {
+                            event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_K -> true.also { onSearch() }
+                            // Con dos paneles, Esc nunca sale de la app: aquí ya no hay nada que cerrar.
+                            else -> !showSearch && event.keyCode == KeyEvent.KEYCODE_ESCAPE
+                        }
+                    },
                     placeholder = stringResource(
                         when (entry.kind) {
                             CaptureDraft.Kind.Note -> R.string.placeholder
@@ -650,7 +689,6 @@ private fun CaptureScreen(
                             CaptureDraft.Kind.Daily -> R.string.daily_placeholder
                         },
                     ),
-                    modifier = Modifier.padding(padding).fillMaxSize(),
                 )
             }
         }
@@ -686,8 +724,8 @@ private fun CaptureScreen(
                     // cierra la nota abierta o vuelve a la captura, nunca
                     // la app (sin manejarlo, Android lo toma como atrás).
                     it.key == Key.K && it.isCtrlPressed -> search.fieldFocus.requestFocus()
-                    it.key == Key.N && it.isCtrlPressed -> toCapture(search, captureFocus)
-                    it.key == Key.Escape -> if (!search.back()) captureFocus.requestFocus()
+                    it.key == Key.N && it.isCtrlPressed -> toCapture(search, editor)
+                    it.key == Key.Escape -> if (!search.back()) editor.focus()
                     else -> return@onPreviewKeyEvent false
                 }
                 true
@@ -732,55 +770,8 @@ private fun CaptureScreen(
  * A la captura: cierra las notas abiertas. El campo pide el foco solo al
  * volver a aparecer; si ya se veía, se lo da aquí.
  */
-private fun toCapture(search: SearchState, captureFocus: FocusRequester) {
-    if (search.openNote != null) search.closeNotes() else captureFocus.requestFocus()
+private fun toCapture(search: SearchState, editor: EditorState) {
+    if (search.openNote != null) search.closeNotes() else editor.focus()
 }
 
-@Composable
-private fun CaptureField(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
-    onSave: () -> Unit,
-    onSearch: () -> Unit,
-    focus: FocusRequester,
-    placeholder: String,
-    onFormat: (Format) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) {
-        focus.requestFocus()
-        keyboard?.show()
-    }
-    TextField(
-        value = value,
-        onValueChange = onValueChange,
-        placeholder = { Text(placeholder) },
-        // Enter escribe un salto de línea, también en el teclado en pantalla; se
-        // guarda con el botón o, con teclado físico, Ctrl+Enter. Ctrl+K abre
-        // la búsqueda (con dos paneles, va a su campo); los atajos de formato,
-        // en Format.forShortcut.
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color.Transparent,
-            unfocusedContainerColor = Color.Transparent,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-        ),
-        modifier = modifier
-            .focusRequester(focus)
-            .onPreviewKeyEvent {
-                if (it.type != KeyEventType.KeyDown || !it.isCtrlPressed) return@onPreviewKeyEvent false
-                Format.forShortcut(it)?.let { format ->
-                    onFormat(format)
-                    return@onPreviewKeyEvent true
-                }
-                when (it.key) {
-                    Key.Enter -> onSave()
-                    Key.K -> onSearch()
-                    else -> return@onPreviewKeyEvent false
-                }
-                true
-            },
-    )
-}
+private val CAPTURE_READING = Reading(size = 1f, lineHeight = null, padding = 16.dp)
