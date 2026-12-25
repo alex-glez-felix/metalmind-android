@@ -192,6 +192,75 @@ class NoteAppenderTest {
         assertTrue(told > 20, "$told")
     }
 
+    /** Otro equipo cambia la nota, sin quitar nada, antes de que la app se vuelva a abrir. */
+    private fun outside(disk: Disk) { disk.text = "de fuera\n" + disk.text }
+
+    private fun count(disk: Disk, line: String) = disk.text!!.split('\n').count { it == line }
+
+    @Test
+    fun `lo que sí quedó no se agrega otra vez aunque otro equipo cambie la nota`() {
+        for (cut in listOf<(Int) -> Throwable>({ Killed() }, { IOException("disco") })) everyCut(cut) { disk, drafts, _, _ ->
+            // Una nota partida que además cambia otro: ahí no se sabe, y se pregunta.
+            if (disk.text != "uno\ndos" && disk.text != DONE) return@everyCut
+            val landed = disk.text == DONE
+            outside(disk)
+            val again = appender(disk, drafts)
+            for (lost in again.interrupted { true }) {
+                assertTrue(!landed, "pregunta por algo que está: ${lost.state} <${disk.text}>")
+                again.release(lost)
+            }
+            assertEquals(emptyList(), again.interrupted { true })
+            // Lo que siga por agregar, se agrega; y después algo más.
+            val draft = drafts.load(NOTE)
+            if (draft.isNotEmpty()) assertEquals(AppendResult.Saved, again.append(NOTE, draft))
+            assertEquals(AppendResult.Saved, again.append(NOTE, "cinco"))
+            for (line in listOf("de fuera", "uno", "dos", "tres", "cuatro", "cinco")) assertEquals(1, count(disk, line), "$line en <${disk.text}>")
+        }
+    }
+
+    /** La nota con «dos» ya agregado, y todavía anotado como si no se supiera. */
+    private fun unknown(before: String = "uno\n", added: String = "dos", draft: String = added): Pair<Disk, Drafts> {
+        clean()
+        val disk = Disk().apply { text = before }
+        val drafts = Drafts(disk)
+        val after = "$before$added\n"
+        CutJournal(dir, disk).put(PendingEdit(NOTE, added, before.toByteArray(), after.toByteArray(), PendingEdit.Kind.Append))
+        disk.text = after
+        drafts.texts[NOTE] = draft
+        return disk to drafts
+    }
+
+    @Test
+    fun `al seguir escribiendo va solo lo nuevo`() {
+        val (disk, drafts) = unknown(draft = "dos\ntres")
+        outside(disk)
+        assertEquals(AppendResult.Saved, appender(disk, drafts).append(NOTE, "dos\ntres"))
+        assertEquals("de fuera\nuno\ndos\ntres\n", disk.text)
+        assertEquals("", drafts.load(NOTE))
+    }
+
+    @Test
+    fun `si no se sabe, no se quita nada de lo escrito`() {
+        // Se siguió en el mismo renglón.
+        unknown(draft = "dos y medio").let { (disk, drafts) ->
+            outside(disk)
+            assertEquals(AppendResult.Check, appender(disk, drafts).append(NOTE, "dos y medio"))
+            assertTrue("dos y medio" in drafts.load(NOTE))
+        }
+        // Ya había uno igual, y hay uno solo: puede ser el de antes.
+        unknown(before = "dos\n").let { (disk, drafts) ->
+            disk.text = "de fuera\ndos\n"
+            assertEquals(Interrupted.State.Changed, appender(disk, drafts).interrupted { true }.single().state)
+        }
+        // Falta uno de los dos renglones, o está partido.
+        for (now in listOf("de fuera\nuno\ndos\n", "de fuera\nuno\ndos\ntr\n")) unknown(added = "dos\ntres").let { (disk, drafts) ->
+            disk.text = now
+            val app = appender(disk, drafts)
+            assertEquals(Interrupted.State.Changed, app.interrupted { true }.single().state)
+            assertEquals("dos\ntres", drafts.load(NOTE))
+        }
+    }
+
     @Test
     fun `agregar no se lleva lo que dejó otra pantalla`() {
         val disk = Disk().apply { text = "a\n" }

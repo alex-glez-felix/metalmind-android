@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 /** Segunda y tercera revisión independiente del editor. Cada prueba dice lo que debería pasar.
  *
- * Con -Pazar=largo, «azar 2» falla a propósito: con fallos de disco encadenados, 46 de 3 000 000 historias repiten
+ * Con -Pazar=largo, «azar 2» falla a propósito: con fallos de disco encadenados, 6 de 3 000 000 historias repiten
  * un renglón, sin perder ninguno (#52). */
 class Revision2Test {
     /** Lo que guarda la app, en memoria y cortable en cada paso, como el disco. Sobrevive a que muera el proceso. */
@@ -538,6 +538,14 @@ class Revision2Test {
     fun `azar 2 lo mismo con fallos de disco`() = stories(50_000_000, 3_000_000, toggles = false, faults = true)
 
     @Test
+    fun `lo que se guardó sin saberse no se repite al seguir escribiendo`() {
+        // De azar 2 (#52): falla quitar la anotación, o el guardado, que sí quedó, lo termina otro.
+        for (seed in listOf(50_635_458, 51_540_887)) assertNull(run(Story(seed, toggles = false, faults = true)))
+        // Lo mismo con algo agregado al final, y otro equipo que cambia la nota antes de saberse.
+        for (seed in listOf(52_770_040, 50_209_138, 50_534_115, 51_795_557)) assertNull(run(Story(seed, toggles = false, faults = true)))
+    }
+
+    @Test
     fun `azar 3 lo mismo con casillas`() = stories(60_000_000, 3_000_000, toggles = true, faults = true)
 
     @Test
@@ -816,7 +824,7 @@ class Revision2Test {
         fun cases(all: Int) = if (System.getProperty("azar") == "largo") all else all / 100
 
         var TRACE = false
-        val EXTRA = System.getenv("SEMILLAS").orEmpty().split(',').filter { it.isNotEmpty() }.map { Triple(it.toInt(), it.toInt() >= 30_000_000, it.toInt() >= 20_000_000) }
+        val EXTRA = System.getenv("SEMILLAS").orEmpty().split(',').filter { it.isNotEmpty() }.map { Triple(it.toInt(), it.toInt() >= 30_000_000 && it.toInt() !in 50_000_000 until 60_000_000, it.toInt() >= 20_000_000) }
         const val OTHER = "otra carpeta/nota"
     }
 }

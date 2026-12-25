@@ -186,6 +186,10 @@ class NoteWriter(private val files: NoteFiles, private val journal: EditJournal)
         isDone(edit)
     }
 
+    /** Lo de [edit] está en su nota, aunque ya no sea la única que la cambió: quien lo sabe es quien lo escribió. */
+    @Synchronized
+    internal fun landed(edit: PendingEdit) = finish(edit)
+
     /** Si solo falta quitar la anotación de [edit]; lo intenta otra vez. */
     private fun isDone(edit: PendingEdit): Boolean {
         val known = done[edit.note] ?: return false

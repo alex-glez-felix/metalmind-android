@@ -90,7 +90,11 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
                 // Ya se dijo que no se agregó, y se siguió escribiendo: la nota vuelve a como estaba y va todo de una vez.
                 if (before.text != text && text.startsWith(before.text) && writer.discard(before)) return@let
                 when (recover(before)) {
-                    Recovery.Saved -> if (before.text == text) return AppendResult.Saved
+                    Recovery.Saved -> {
+                        if (before.text == text) return AppendResult.Saved
+                        // Aquello ya está: va solo lo que se escribió después.
+                        if (text.startsWith(before.text + "\n")) return append(note, text.substring(before.text.length).trimStart('\n'))
+                    }
                     Recovery.NotApplied -> release(before)
                     Recovery.Changed -> {
                         release(before)
@@ -197,7 +201,31 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
 
     private fun pending(note: String) = writer.unresolved().firstOrNull { it.note == note && it.kind == PendingEdit.Kind.Append }
 
-    private fun recover(edit: PendingEdit): Recovery = writer.recover(edit) { drafts.added(edit.note, edit.text) }
+    private fun recover(edit: PendingEdit): Recovery {
+        val result = writer.recover(edit) { drafts.added(edit.note, edit.text) }
+        if (result != Recovery.Changed || !arrived(edit)) return result
+        drafts.added(edit.note, edit.text)
+        writer.landed(edit)
+        return Recovery.Saved
+    }
+
+    /**
+     * Si lo agregado está en la nota, que después cambió otro equipo: cada
+     * renglón, al menos las veces que estaba al terminar de escribirla. Otro
+     * igual que llegara justo entonces cuenta como este: el texto está.
+     */
+    private fun arrived(edit: PendingEdit): Boolean {
+        // Se siguió en el mismo renglón: lo nuevo no se puede separar de lo que ya está.
+        val draft = drafts.load(edit.note)
+        if (draft.startsWith(edit.text) && draft.getOrNull(edit.text.length).let { it != null && it != '\n' } && !edit.text.endsWith('\n')) return false
+        val now = counts(writer.read(edit.note) ?: return false) ?: return false
+        val before = counts(edit.before) ?: return false
+        val added = counts(edit.after)?.filter { (line, n) -> n > (before[line] ?: 0) } ?: return false
+        return added.isNotEmpty() && added.all { (line, n) -> (now[line] ?: 0) >= n }
+    }
+
+    private fun counts(note: ByteArray): Map<String, Int>? =
+        NoteLines.of(note)?.lines?.map { it.text }?.filter { it.isNotBlank() }?.groupingBy { it }?.eachCount()
 
     private fun release(edit: PendingEdit) {
         keep(edit.note, edit.text)
