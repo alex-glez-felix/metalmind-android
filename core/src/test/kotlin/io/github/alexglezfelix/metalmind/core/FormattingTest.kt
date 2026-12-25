@@ -172,6 +172,19 @@ class FormattingTest {
     }
 
     @Test
+    fun `confirmar lo que se pegó desde el teclado no es un Enter`() {
+        // Gboard deja a medias el renglón pegado, con su salto, y después lo da por terminado sin cambiar nada (#54).
+        assertNull(Formatting.typedNewline("- ", 2, 2, "- solo\n", 7))
+        assertNull(Formatting.typedNewline("- solo\n", 7, 7, "- solo\n", 7, composing = 2))
+        assertNull(Formatting.typedNewline("- [ ] solo\nfin", 11, 11, "- [ ] solo\nfin", 11, composing = 6))
+        assertNull(Formatting.typedNewline("1. solo\n", 8, 8, "1. solos\n", 9, composing = 3))
+        // Con lo pegado sin salto, Enter sí la sigue.
+        assertEquals(Formatted("- solo\n- ", 9, 9), Formatting.typedNewline("- solo", 6, 6, "- solo\n", 7, composing = 2))
+        // Enter en vez de varios renglones seleccionados.
+        assertEquals(Formatted("- a\n- ", 6, 6), Formatting.typedNewline("- a\nb\nc", 3, 7, "- a\n", 4))
+    }
+
+    @Test
     fun `quitar marcas por dentro no empareja dos spans distintos`() {
         assertEquals("«a y b»", inline("«**a** y **b**»", Inline.BOLD))
         assertEquals("«a y b»", inline("«*a* y *b*»", Inline.ITALIC))

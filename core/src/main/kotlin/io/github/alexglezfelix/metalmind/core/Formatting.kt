@@ -132,14 +132,15 @@ object Formatting {
      * selección, como hace Enter; `null` si fue cualquier otra cosa (pegar,
      * borrar). [composing] es donde empieza la palabra que el teclado en
      * pantalla tiene a medias, si hay una: con Enter la puede corregir y
-     * escribir el salto en un solo cambio.
+     * escribir el salto en un solo cambio. Si lo que tenía a medias ya traía un
+     * salto, es algo pegado desde el teclado, que ahora lo da por terminado.
      */
     fun typedNewline(old: String, start: Int, end: Int, new: String, cursor: Int, composing: Int? = null): Formatted? {
         if (start !in 0..end || end > old.length) return null
         val from = composing?.coerceIn(0, start) ?: start
         val typed = cursor > from &&
             new.length - cursor == old.length - end &&
-            (cursor == from + 1 || composing != null) &&
+            (cursor == start + 1 && from == start || composing != null && old.indexOf('\n', from) !in from until end) &&
             new.indexOf('\n', from) == cursor - 1 &&
             new.regionMatches(0, old, 0, from) &&
             new.regionMatches(cursor, old, end, old.length - end)
