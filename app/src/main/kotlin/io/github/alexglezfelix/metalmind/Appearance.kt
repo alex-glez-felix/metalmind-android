@@ -162,6 +162,8 @@ class Appearance private constructor(context: Context) {
             val name = choice.name(dark)
             if (name == ThemeChoice.PHONE) return null
             // Uno que siempre se ve igual cae en el del escritorio, el oscuro.
+            // Sin haber podido leer el vault, sus temas no se conocen: vale el que se guardó.
+            if (files == null) (if (dark) current.value.dark else current.value.light)?.takeIf { it.name == name }?.let { return it }
             val factory = if (choice is ThemeChoice.BySystem && !dark) Themes.LIGHT else Themes.DARK
             val loaded = themes.loadOr(name, factory)
             // El que no existe no tiene archivo propio: el sitio es donde se le nombra.

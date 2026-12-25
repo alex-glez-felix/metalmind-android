@@ -173,6 +173,8 @@ class Themes(private val user: Map<String, String> = emptyMap()) {
                 "headings" -> for (entry in entriesOf(section)) {
                     val key = "headings.${entry.key}"
                     if (key !in SCHEMA) throw ConfigException(entry.problem("clave desconocida `$key`"))
+                    // Vacío, se hereda.
+                    if (entry.value.isNull) continue
                     layer.headings[entry.key] = heading(key, entry.value)
                     layer.defined += key
                 }
@@ -224,7 +226,7 @@ class Themes(private val user: Map<String, String> = emptyMap()) {
 
     private fun heading(key: String, value: YamlNode): ThemeHeading {
         val (size, weight) = pair(key, value, "size", "weight")
-        val grade = weight.number("$key.weight", 100.0..900.0)
+        val grade = weight.number("$key.weight", 100.0..900.0, whole = true)
         if (grade % 100 != 0.0) weight.fail("$key.weight va de cien en cien, no ${weight.text(key)}")
         return ThemeHeading(size.number("$key.size", 0.5..4.0).toFloat(), grade.toInt())
     }
