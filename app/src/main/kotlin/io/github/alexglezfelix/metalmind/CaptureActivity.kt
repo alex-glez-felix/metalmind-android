@@ -601,10 +601,28 @@ private fun CaptureScreen(
     @Composable
     fun CapturePane(onSearch: () -> Unit, showSearch: Boolean, modifier: Modifier) {
         BoxWithConstraints(modifier) {
-            val saveInToolbar = Panes.saveInToolbar(maxHeight.value)
+            val short = Panes.short(maxHeight.value)
+
+            @Composable
+            fun Actions() {
+                if (entry.kind == CaptureDraft.Kind.Note) {
+                    IconButton(onClick = { choosing = true }) {
+                        Icon(painterResource(R.drawable.ic_template), contentDescription = stringResource(R.string.template_choose))
+                    }
+                }
+                if (!isTemplate) VoiceButton(voice)
+                // Con dos paneles la búsqueda ya está a la izquierda.
+                if (showSearch) {
+                    IconButton(onClick = onSearch) {
+                        Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
+                    }
+                }
+            }
+
             Scaffold(
                 topBar = {
-                    TopAppBar(
+                    // Al cerrar el teclado vuelve; mientras, para salir está Atrás.
+                    if (!short) TopAppBar(
                         navigationIcon = {
                             when {
                                 // Al compartir, Atrás vuelve a la otra app: aquí no hay a dónde ir.
@@ -624,20 +642,7 @@ private fun CaptureScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         },
-                        actions = {
-                            if (entry.kind == CaptureDraft.Kind.Note) {
-                                IconButton(onClick = { choosing = true }) {
-                                    Icon(painterResource(R.drawable.ic_template), contentDescription = stringResource(R.string.template_choose))
-                                }
-                            }
-                            // Con dos paneles la búsqueda ya está a la izquierda.
-                            if (!isTemplate) VoiceButton(voice)
-                            if (showSearch) {
-                                IconButton(onClick = onSearch) {
-                                    Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
-                                }
-                            }
-                        },
+                        actions = { Actions() },
                     )
                 },
                 snackbarHost = { SnackbarHost(snackbar) },
@@ -655,11 +660,13 @@ private fun CaptureScreen(
                         onFormat = editor::format,
                         // Una lambda y no `::save`: Compose da por iguales dos referencias
                         // aunque hayan capturado otro texto, y guardaría el de antes.
-                        onSave = if (canSave && saveInToolbar) ({ save() }) else null,
+                        onSave = if (canSave && short) ({ save() }) else null,
+                        short = short,
+                        actions = { if (short) Actions() },
                     )
                 },
                 floatingActionButton = {
-                    if (canSave && !saveInToolbar) {
+                    if (canSave && !short) {
                         FloatingActionButton(onClick = ::save) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.save))
                         }

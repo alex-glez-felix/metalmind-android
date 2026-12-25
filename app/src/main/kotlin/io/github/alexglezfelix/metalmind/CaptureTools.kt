@@ -182,17 +182,26 @@ fun TemplateVariables(onPick: (String) -> Unit) {
 
 /**
  * Lo que va sobre el teclado: las sugerencias, si las hay, y la barra de
- * formato; con [onSave], también el botón de guardar (ver [Panes.saveInToolbar]).
+ * formato; con [onSave], también el botón de guardar. Con [short] (ver
+ * [Panes.short]) es un solo renglón: las sugerencias van en vez del formato, y
+ * ahí caben también las [actions] de la barra de arriba.
  */
 @Composable
-fun CaptureToolbar(suggestions: @Composable (() -> Unit)?, onFormat: (Format) -> Unit, onSave: (() -> Unit)?) {
+fun CaptureToolbar(
+    suggestions: @Composable (() -> Unit)?,
+    onFormat: (Format) -> Unit,
+    onSave: (() -> Unit)?,
+    short: Boolean = false,
+    actions: @Composable () -> Unit = {},
+) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         // Sobre la barra de navegación del sistema: con el teclado arriba, el
         // imePadding de la pantalla ya la cubre y esto no suma nada.
         Column(modifier = Modifier.navigationBarsPadding()) {
-            suggestions?.invoke()
+            if (!short) suggestions?.invoke()
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { FormatBar(onFormat) }
+                Box(Modifier.weight(1f)) { if (short && suggestions != null) suggestions() else FormatBar(onFormat) }
+                actions()
                 if (onSave != null) {
                     FilledIconButton(onClick = onSave, modifier = Modifier.padding(horizontal = 8.dp)) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.save))
