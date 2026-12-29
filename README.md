@@ -2,7 +2,7 @@
 
 App de Android para **capturar notas rápido** en un vault de [Metalmind](https://github.com/alex-glez-felix/metalmind) y **consultarlas** sin abrir la laptop.
 
-El icono abre [Inicio](#inicio): tus notas fijadas y las recientes, con un panel lateral para ir por carpetas y tags. El widget, el tile de Ajustes rápidos y *Compartir* abren directo el campo de texto con el teclado arriba: escribes, guardas, y queda lista para la siguiente. Las notas se leen aquí y, si lo permites, se [editan](#editar-una-nota); renombrarlas, moverlas o borrarlas se hace en el escritorio.
+El icono abre [Inicio](#inicio): tus notas fijadas y las recientes, con un panel lateral para ir por carpetas y tags. El widget, el tile de Ajustes rápidos y *Compartir* abren directo el campo de texto con el teclado arriba: escribes, guardas, y queda lista para la siguiente. Las notas se leen aquí y, si lo permites, se [editan](#editar-una-nota) y se mandan a la [papelera](#mandar-una-nota-a-la-papelera); renombrarlas o moverlas se hace en el escritorio.
 
 No sincroniza nada por su cuenta: escribe cada captura como un archivo `.md` **nuevo** en una carpeta del vault, y la sincronización la hace la herramienta que ya uses (Syncthing, git). Mientras no enciendas *Permitir modificar notas*, nunca cambia un archivo que ya existe, así que no provoca conflictos. Sin tags, la nota cae al buzón.
 
@@ -26,7 +26,7 @@ Sin cuentas, sin servidores, sin red, sin analítica: la carpeta se abre con el 
 - **Nota de hoy**, siempre arriba: la abre o la empieza. Ver [Nota del día](#nota-del-día).
 - **Fijadas** arriba y, debajo, las 50 notas que cambiaron hace menos, sin las páginas de tag: título, el principio del texto (sin frontmatter ni marcas de markdown), carpeta y fecha. Si la primera línea solo repite el título, el fragmento empieza en la siguiente.
 - **Fijar**: mantén pulsada una nota de cualquier lista, o toca la chincheta con la nota abierta. Igual para quitarla. Las fijadas se guardan en la app, por la ruta de la nota, nunca en el vault: no se sincronizan, y si la nota se renombra o se mueve hay que fijarla otra vez. Una que ya no está no se ve; si vuelve, sigue fijada.
-- **Copia en conflicto**: así se marca en las listas la copia que Syncthing guarda (`nota.sync-conflict-….md`) cuando una nota cambia en dos equipos antes de sincronizar. Con la nota abierta desde Inicio o una lista, el aviso ⚠ lleva a sus copias, y con una copia abierta, a la nota. La app no las junta ni las borra: eso se hace en el escritorio.
+- **Copia en conflicto**: así se marca en las listas la copia que Syncthing guarda (`nota.sync-conflict-….md`) cuando una nota cambia en dos equipos antes de sincronizar. Con la nota abierta desde Inicio o una lista, el aviso ⚠ lleva a sus copias, y con una copia abierta, a la nota. La app no las junta: eso se hace en el escritorio.
 - **+** abre la captura y la **lupa**, la búsqueda. Mantén pulsado **+** para empezar con una [plantilla](#plantillas).
 - **Panel lateral** (☰, o arrastra desde el borde):
   - **Buzón**: las notas sin tags, como en Metalmind. Las páginas de tag (`tags/<nombre>.md`) no cuentan.
@@ -197,6 +197,18 @@ El **+** chico de una nota abierta es un atajo: abre un campo al pie, y lo que e
 
 Cómo se escribe sin dañar la nota, en [docs/edicion.md](docs/edicion.md).
 
+### Mandar una nota a la papelera
+
+Con la nota abierta, **⋮ → Mandar a la papelera**; o mantén pulsada una nota en cualquier lista, también en los resultados de la búsqueda. Pide confirmación con su nombre, y después el aviso trae **Deshacer**. Necesita [Permitir modificar notas](#editar-una-nota).
+
+- **No se borra**: va a `.trash/`, la misma papelera del escritorio, en la raíz de la carpeta elegida. Para que sea la del vault, elige la raíz. Si ahí ya hay una con ese nombre, queda como `nota 1.md`, `nota 2.md`, … sin pisar ninguna.
+- **Deshacer** la regresa a su carpeta, fijada si lo estaba. Si en su lugar ya hay otra nota, no la pisa: lo dice, y la tuya sigue en la papelera. Cuando se va el aviso, se saca de `.trash/` con el gestor de archivos o en el escritorio.
+- **Si tiene algo sin guardar**, no se manda: primero hay que guardarlo o descartarlo, y el aviso lleva a la nota. Lo que hayas empezado en *Nota de hoy* se queda ahí.
+- **Si cambió mientras decidías**, tampoco: mira qué dice ahora.
+- Lo que está en la papelera no sale en las listas, la búsqueda, los tags ni las carpetas. Los `[[links]]` que llevaban a la nota se quedan como están.
+- **Con Syncthing**, tus otros equipos la ven como borrada. Pon `.trash` en `.stignore` para que la papelera no se sincronice.
+- La app no enseña la papelera ni la vacía.
+
 ### Colores
 
 En **Ajustes → Colores** se elige entre los colores del teléfono (los del fondo de pantalla; así viene la app), **Metalmind oscuro**, **Metalmind claro** y tus temas. Con *Un tema en claro y otro en oscuro* cambian cuando cambia el teléfono. Lo elegido se guarda en la app.
@@ -361,6 +373,7 @@ Con git funciona igual: elige la carpeta del clon (por ejemplo, la de Termux o l
 - `app/`: la app, Jetpack Compose. Lee y escribe en la carpeta con el Storage Access Framework. Cuándo hay dos paneles y cómo se mueven las flechas por la lista están en `Panes`, con tests JVM: `./gradlew :app:testDebugUnitTest`.
 
 - Editar notas que ya existen (`NoteEditor`, `NoteWriter` y `FileEditJournal` en `core`, `SafNoteFiles` en `app`). Lo usan *agregar al final* (`NoteAppender` en `core`, `Appending` en `app`) y el editor: `NoteMerge` junta, `NoteEditing` guarda y cuida el borrador, y `EditorField` es el campo, un `EditText` porque el de Compose va lento con notas largas. El porqué y el plan, en [docs/edicion.md](docs/edicion.md). `NoteWriterDeviceTest` lo prueba en el almacenamiento de verdad, con el shell reemplazando y borrando la nota en medio: necesita un dispositivo con la carpeta ya elegida en la app; sin ella, se salta.
+- La papelera (`NoteTrash` en `core`, con pruebas que la cortan en cada paso; `SafTrashFiles` y `Trashing` en `app`). Qué se lista del vault, sin nada oculto, está en `VaultListing`.
 - `app/src/main/cpp/`: el puente JNI con whisper.cpp. CMake baja la versión fijada (con su SHA-256) y compila ggml con una variante por cada familia de CPU ARM (dotprod, fp16, i8mm, SVE…); al arrancar se carga la mejor que tenga el teléfono. El código nativo se compila en Release (`-O3`) también en el APK debug: sin optimizar, whisper va unas 30 veces más lento (en el emulador, 199 s contra 7 s para 24 s de audio). CI lo comprueba. Whisper usa un hilo por núcleo sin contar los pequeños (`TranscribeThreads`), nunca más que los núcleos disponibles: con un hilo de más, cada paso espera al que no tiene núcleo y tarda decenas de veces más. Hace falta el NDK (`ndk;27.3.13750724`) y CMake 3.31.6 del SDK; Gradle los instala si faltan y aceptaste las licencias. Solo `arm64-v8a` (teléfonos) y `x86_64` (emulador).
 
 - Las fórmulas las compone RaTeX (`io.github.erweixin:ratex-android`), código nativo con las fuentes de KaTeX: suma unos 5 MB al APK. Corre en su propio hilo, con pila de sobra. `FormulasDeviceTest` (en un emulador o un teléfono, `./gradlew connectedDebugAndroidTest`) comprueba que compone las mismas fórmulas que el escritorio y que ninguna rota cierra la app; CI no la corre.

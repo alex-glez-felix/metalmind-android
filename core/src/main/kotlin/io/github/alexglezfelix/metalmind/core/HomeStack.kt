@@ -46,6 +46,9 @@ data class HomeStack(val places: List<Place> = emptyList()) {
     /** Un paso atrás, o `null` si ya se está en Inicio: toca salir. */
     fun back(): HomeStack? = if (places.isEmpty()) null else HomeStack(places.dropLast(1))
 
+    /** Sin la nota [id], que ya no está: Atrás tampoco vuelve a ella. */
+    fun without(id: String) = HomeStack(places.filterNot { it == Place.Note(id) })
+
     /** Para guardarlo si el sistema mata la app; [decode] lo lee. */
     fun encode(): List<String> = places.map { place ->
         when (place) {

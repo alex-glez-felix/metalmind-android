@@ -391,6 +391,9 @@ class VaultIndex private constructor(
         )
     }
 
+    /** Sin la nota [id], antes de volver a leer el vault. */
+    fun without(id: String): VaultIndex = if (id in files) VaultIndex(files - id, tagsFolder) else this
+
     fun note(id: String): IndexedNote? = files[id]?.let { IndexedNote(id, it.path, it.modified, it.text) }
 
     /**

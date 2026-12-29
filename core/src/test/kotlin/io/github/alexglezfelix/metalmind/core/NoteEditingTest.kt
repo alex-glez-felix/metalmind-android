@@ -5,6 +5,7 @@ import java.io.IOException
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -46,6 +47,32 @@ class NoteEditingTest {
     private fun clean() = dir.listFiles().orEmpty().forEach { it.deleteRecursively() }
 
     private fun draft(base: String, text: String, ask: Boolean = false) = NoteDraft(NOTE, base.toByteArray(), text, 0, ask)
+
+    @Test
+    fun `sabe si a la nota le falta algo de lo escrito`() {
+        val disk = Disk().apply { text = "a\n" }
+        val editing = editing(disk)
+        assertNull(editing.unsaved(NOTE))
+        editing.keep(draft("a\n", "a\nb\n"))
+        assertEquals(NoteEditing.Unsaved.InEditor, editing.unsaved(NOTE))
+        editing.discard(NOTE)
+        assertNull(editing.unsaved(NOTE))
+        appends.save(NOTE, "por agregar")
+        assertEquals(NoteEditing.Unsaved.ToAppend, editing.unsaved(NOTE))
+        assertEquals("a\n", disk.text)
+    }
+
+    @Test
+    fun `lo que se cortó a la mitad se termina antes de saber si falta algo`() {
+        val disk = Disk().apply { text = "a\n" }
+        editing(disk).keep(draft("a\n", "a\nbcdef\n"))
+        // Muere con la nota a medio escribir.
+        disk.before = { if (disk.text == "a\nbc") throw Killed() }
+        assertFailsWith<Killed> { editing(disk).let { it.save(it.draft(NOTE)!!) } }
+        disk.before = {}
+        assertNull(editing(disk).unsaved(NOTE))
+        assertEquals("a\nbcdef\n", disk.text)
+    }
 
     @Test
     fun `guarda lo escrito y olvida el borrador`() {

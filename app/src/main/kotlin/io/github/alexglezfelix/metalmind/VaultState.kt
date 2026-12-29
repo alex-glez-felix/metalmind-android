@@ -41,6 +41,11 @@ class VaultState {
         refreshes++
     }
 
+    /** La nota [id] ya no está: que no se vea mientras se relee el vault. */
+    fun forget(id: String) {
+        index = index?.without(id)
+    }
+
     internal suspend fun load(context: Context, tree: Uri) {
         if (index == null) index = Vaults.cached(context, tree)
         if (images == null) images = Vaults.images(tree)

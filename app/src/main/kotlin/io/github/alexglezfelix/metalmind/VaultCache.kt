@@ -9,6 +9,7 @@ import io.github.alexglezfelix.metalmind.core.NoteTemplate
 import io.github.alexglezfelix.metalmind.core.TagScanner
 import io.github.alexglezfelix.metalmind.core.VaultFiles
 import io.github.alexglezfelix.metalmind.core.VaultIndex
+import io.github.alexglezfelix.metalmind.core.VaultListing
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -40,10 +41,10 @@ class VaultCache(context: Context, private val tree: Uri) {
 
     /** [index] al día con el vault, y guardado si cambió. */
     fun refresh(index: VaultIndex): Refreshed {
-        val images = mutableListOf<NoteFile>()
-        val next = index.refresh(listNotes(images), tagsFolder() ?: index.tagsFolder, ::read)
+        val listing = list()
+        val next = index.refresh(listing.notes, tagsFolder() ?: index.tagsFolder, ::read)
         if (next !== index) save(next)
-        return Refreshed(next, VaultFiles(images))
+        return Refreshed(next, VaultFiles(listing.images))
     }
 
     private fun save(index: VaultIndex) {
@@ -57,15 +58,8 @@ class VaultCache(context: Context, private val tree: Uri) {
         }
     }
 
-    /**
-     * Los `.md` de la carpeta y sus subcarpetas, sin las ocultas (`.git`,
-     * `.stversions`, …). De paso, las imágenes van a [images].
-     */
-    private fun listNotes(images: MutableList<NoteFile>): List<NoteFile> {
-        val notes = mutableListOf<NoteFile>()
-        // Cada carpeta pendiente con su ruta dentro de la elegida (`proyectos/`).
-        val pending = ArrayDeque<Pair<String, String>>()
-        pending += DocumentsContract.getTreeDocumentId(tree) to ""
+    /** Lo que hay en el vault, sin leer ninguna nota. */
+    private fun list(): VaultListing {
         val columns = arrayOf(
             Document.COLUMN_DOCUMENT_ID,
             Document.COLUMN_DISPLAY_NAME,
@@ -73,25 +67,17 @@ class VaultCache(context: Context, private val tree: Uri) {
             Document.COLUMN_LAST_MODIFIED,
             Document.COLUMN_SIZE,
         )
-        while (pending.isNotEmpty()) {
-            val (folder, prefix) = pending.removeFirst()
+        return VaultListing.of(DocumentsContract.getTreeDocumentId(tree)) { folder ->
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folder)
             resolver.query(children, columns, null, null, null)?.use { c ->
-                while (c.moveToNext()) {
-                    val id = c.getString(0)
-                    val name = c.getString(1) ?: continue
-                    if (name.startsWith('.')) continue
-                    when {
-                        c.getString(2) == Document.MIME_TYPE_DIR -> pending += id to "$prefix$name/"
-                        name.endsWith(".md", ignoreCase = true) ->
-                            notes += NoteFile(id, c.getLong(3), c.getLong(4), "$prefix$name")
-                        VaultFiles.isImage(name) ->
-                            images += NoteFile(id, c.getLong(3), c.getLong(4), "$prefix$name")
+                buildList(c.count) {
+                    while (c.moveToNext()) {
+                        val name = c.getString(1) ?: continue
+                        add(VaultListing.Item(c.getString(0), name, c.getString(2) == Document.MIME_TYPE_DIR, c.getLong(3), c.getLong(4)))
                     }
                 }
-            }
+            }.orEmpty()
         }
-        return notes
     }
 
     /** `tags_folder` de `.metalmind/config.yaml`, si el vault la tiene y vale; `null` si no se pudo leer. */

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -60,6 +62,7 @@ fun NoteList(
     opened: String?,
     onOpen: (String) -> Unit,
     onTogglePin: (String) -> Unit,
+    onTrash: (NoteRow) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (notes == null || notes.pinned.isEmpty() && notes.recent.isEmpty()) {
@@ -86,6 +89,7 @@ fun NoteList(
                 unsaved = note.id in unsaved,
                 onOpen = { onOpen(note.id) },
                 onTogglePin = { onTogglePin(note.path) },
+                onTrash = { onTrash(note) },
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         }
@@ -142,6 +146,7 @@ private fun NoteItem(
     unsaved: Boolean,
     onOpen: () -> Unit,
     onTogglePin: () -> Unit,
+    onTrash: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val pinLabel = stringResource(if (pinned) R.string.unpin else R.string.pin)
@@ -211,8 +216,22 @@ private fun NoteItem(
                     onTogglePin()
                 },
             )
+            TrashMenuItem {
+                menu = false
+                onTrash()
+            }
         }
     }
+}
+
+/** Mandar una nota a la papelera, en el menú de una lista o de la nota abierta. */
+@Composable
+fun TrashMenuItem(onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.trash)) },
+        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+        onClick = onClick,
+    )
 }
 
 /** La carpeta y la fecha. Si no caben, se recorta la carpeta. */

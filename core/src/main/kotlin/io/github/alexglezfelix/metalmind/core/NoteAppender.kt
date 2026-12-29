@@ -123,6 +123,9 @@ class NoteAppender(private val writer: NoteWriter, private val drafts: AppendDra
         }
     }
 
+    /** Si hay algo escrito para [note] que falta agregarle. */
+    internal fun hasUnsaved(note: String): Boolean = drafts.load(note).isNotBlank() || pending(note) != null
+
     /** Lo que se iba a agregar a [from], a [to]. */
     internal fun move(from: String, to: String) = synchronized(drafts) {
         val text = drafts.load(from)

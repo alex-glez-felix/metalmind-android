@@ -3,6 +3,7 @@ package io.github.alexglezfelix.metalmind
 import android.os.Build
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -89,6 +92,8 @@ fun NoteScreen(
     snackbar: SnackbarHostState,
     actions: @Composable RowScope.() -> Unit,
     onSettings: () -> Unit,
+    /** Mandar esta nota a la papelera. */
+    onTrash: (IndexedNote) -> Unit,
     modifier: Modifier = Modifier,
     /** Qué abrir ya; [onStarted], cuando se abrió. */
     start: NoteStart? = null,
@@ -222,6 +227,22 @@ fun NoteScreen(
                         }
                     }
                     actions()
+                    if (note != null) {
+                        Box {
+                            var menu by remember(note.id) { mutableStateOf(false) }
+                            IconButton(onClick = { menu = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.editor_more))
+                            }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                TrashMenuItem {
+                                    menu = false
+                                    // Lo último que se escribió para agregarle, que también cuente.
+                                    append?.keep()
+                                    onTrash(note)
+                                }
+                            }
+                        }
+                    }
                 },
             )
         },
