@@ -239,7 +239,23 @@
     <string name="append_lost_forget">Olvidarlo</string>
     <string name="settings_edit">Notas que ya existen</string>
     <string name="settings_edit_allow">Permitir modificar notas</string>
-    <string name="settings_edit_explain">Para editar una nota o agregarle texto al final. Si el vault se sincroniza con Syncthing, activa antes su versionado en la computadora y en el teléfono: sin él no hay cómo recuperar la versión anterior de una nota.</string>
+    <string name="settings_edit_explain">Para editar una nota, agregarle texto al final o mandarla a la papelera. Si el vault se sincroniza con Syncthing, activa antes su versionado en la computadora y en el teléfono: sin él no hay cómo recuperar la versión anterior de una nota.</string>
+    <!-- La papelera -->
+    <string name="trash">Mandar a la papelera</string>
+    <string name="trash_confirm_title">¿Mandar a la papelera?</string>
+    <string name="trash_confirm">«%1$s» saldrá de tus notas y quedará en la carpeta %2$s/ del vault. En tus otros equipos se verá como borrada.</string>
+    <string name="trash_confirm_send">Mandar</string>
+    <string name="trash_sent">«%1$s» está en la papelera.</string>
+    <string name="trash_changed">«%1$s» acaba de cambiar y no se mandó. Mira qué dice ahora.</string>
+    <string name="trash_failed">No se pudo mandar a la papelera: %1$s</string>
+    <string name="trash_unsaved_title">Tiene algo sin guardar</string>
+    <string name="trash_unsaved">Escribiste algo en «%1$s» que todavía no está en la nota. Guárdalo o descártalo antes de mandarla a la papelera.</string>
+    <string name="trash_restored">«%1$s» volvió a su lugar.</string>
+    <string name="trash_restored_as">«%1$s» volvió como %2$s: su lugar estaba ocupado.</string>
+    <string name="trash_occupied">En el lugar de «%1$s» ya hay otra nota, y no se tocó. La tuya sigue en %2$s.</string>
+    <string name="trash_restore_gone">«%1$s» ya no está en la papelera.</string>
+    <string name="trash_restore_failed">«%1$s» no volvió y sigue en %2$s: %3$s</string>
+    <string name="trash_restore_off">Para regresar «%1$s», enciende «Permitir modificar notas» en Ajustes.</string>
     <!-- Nota del día -->
     <string name="daily">Nota de hoy</string>
     <string name="daily_unsaved">Sin guardar</string>
@@ -261,7 +277,7 @@
     <string name="settings_daily_explain">Los mismos ajustes que daily en el escritorio. Esa configuración no se sincroniza: si allá la cambiaste, pon aquí lo mismo.</string>
     <!-- El editor -->
     <string name="edit">Editar</string>
-    <string name="edit_off">Escribir en notas que ya existen</string>
+    <string name="edit_off">Cambiar notas que ya existen</string>
     <string name="edit_off_explain">Viene apagado: hasta ahora la app solo creaba notas nuevas. Se enciende en Ajustes, con «Permitir modificar notas».\n\nSi este vault se sincroniza con Syncthing, activa antes su versionado en los dos equipos: es lo que permite recuperar una versión anterior.</string>
     <string name="edit_off_settings">Ir a Ajustes</string>
     <string name="not_now">Ahora no</string>

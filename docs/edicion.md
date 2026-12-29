@@ -18,7 +18,7 @@ De menor a mayor riesgo:
 | Cambiar tags | En el texto es corregir un renglón. En `tags:` hay que reescribir YAML ajeno sin cambiarle el formato | Sin función propia: se agrega `#tag` al final o se corrige el renglón |
 | Editar todo el texto | Entre abrir y guardar pasan minutos, y al guardar se escribe la nota entera, con lo viejo incluido | No |
 
-Tampoco: renombrar, mover, borrar ni fusionar. Cambian links en otras notas y son trabajo del escritorio.
+Tampoco: renombrar, mover ni fusionar. Cambian links en otras notas y son trabajo del escritorio. Borrar tampoco estaba; desde el 29-dic-2026 una nota se puede mandar a la [papelera](#9-la-papelera), que no la borra.
 
 ## 2. Escribir seguro por SAF
 
@@ -119,6 +119,33 @@ Al implementar las PRs 1 y 2:
 5. **La recuperación se conecta en la PR 4**, no al abrir la app desde la 2. Puede escribir en una nota, y lo que responde (repetir, olvidar, "la nota cambió") necesita pantalla.
 
 **Pendiente antes de la PR 4:** el versionado de Syncthing. No se sabe cómo está configurado en la computadora ni en el teléfono. La recomendación es activarlo en los dos: si no se usa git, es la única red que no depende de Metalmind.
+
+## 9. La papelera
+
+Aprobada por Alex el 29-dic-2026. *Mandar a la papelera* mueve la nota a `.trash/`, en la raíz de la carpeta elegida, con la regla de `trash_file` en el escritorio: va suelta, sin sus carpetas, y si el nombre está ocupado, `nota 1.md`, `nota 2.md`… Aquí los nombres se comparan sin distinguir mayúsculas, como el almacenamiento de Android. Necesita *Permitir modificar notas*.
+
+**La nota está entera en algún sitio en todo momento** (`NoteTrash` en `core`, `SafTrashFiles` en `app`):
+
+1. Al preguntar se lee la nota. Al confirmar se vuelve a leer: si cambió, no se manda y se dice.
+2. Se mueve con `moveDocument`, que en el almacenamiento del teléfono es un rename: antes está en su sitio y después en la papelera, sin nada en medio.
+3. Se comprueba lo que llegó. Si cambió justo antes de moverla, vuelve a su sitio.
+4. `moveDocument` no deja elegir el nombre. Si está ocupado, la nota pasa primero a una carpeta nueva dentro de `.trash/` (`moviendo/`), ahí se renombra y de ahí sale. *Deshacer* hace lo mismo al revés, así que en su sitio tampoco se ve a medias.
+5. Si mover falla, no se manda. Solo si el proveedor dice que no sabe mover: copiar, bajar la copia a disco, leerla, comprobar que el original siga igual y solo entonces borrarlo.
+
+| Si… | Queda |
+| --- | --- |
+| la app muere al mover | La nota en su sitio o en la papelera, nunca repetida. Con el nombre ocupado puede quedar en `.trash/moviendo/` |
+| la app muere al copiar | Una copia de más, quizá a medias. El original no se borra hasta comprobarla |
+| llega otra versión de otro equipo | Al mover, o se queda en el vault o va a la papelera: no se pierde ninguna. Al copiar queda un instante entre la última lectura y el borrado |
+| al deshacer ya hay otra nota en su sitio | No se toca, y la de la papelera sigue ahí |
+
+**Lo que esté sin guardar.** Si la nota tiene un borrador del editor o algo por agregarle, no se manda: se avisa y se ofrece abrirla. Mandarla con lo último que decía el archivo perdería de vista lo escrito, y guardarlo antes sería cambiar la nota sin que se pidiera. Lo que se empezó en la captura para la nota de hoy no la detiene: vive aparte, sigue en *Nota de hoy* y crea la nota otra vez al guardarlo.
+
+**Las fijadas** no se tocan: van por ruta, así que la nota deja de verse y, al deshacer, vuelve fijada donde estaba.
+
+**Syncthing.** Con `.trash` en `.stignore`, los demás equipos solo ven que la nota se borró; la papelera es de cada equipo. Si no está ignorada, se sincroniza como una carpeta más.
+
+Sin hacer: ver o vaciar la papelera, borrar carpetas y elegir varias notas.
 
 [fsp-rename]: https://github.com/aosp-mirror/platform_frameworks_base/blob/6e47c7075b91983ae501114425ea25e6df7690c8/core/java/com/android/internal/content/FileSystemProvider.java#L281-L308
 [fu-unique]: https://github.com/aosp-mirror/platform_frameworks_base/blob/6e47c7075b91983ae501114425ea25e6df7690c8/core/java/android/os/FileUtils.java#L1107-L1121

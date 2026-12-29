@@ -82,6 +82,24 @@ class NoteEditing(private val writer: NoteWriter, private val drafts: NoteDrafts
     @Synchronized
     fun draft(note: String): NoteDraft? = load(note)
 
+    enum class Unsaved { InEditor, ToAppend }
+
+    /**
+     * Lo escrito que todavía no está en [note], o `null` si no falta nada. Antes
+     * termina lo que se cortó a la mitad.
+     *
+     * @throws IOException si no se pudo saber cómo quedó.
+     */
+    @Synchronized
+    fun unsaved(note: String): Unsaved? {
+        resolve(note)
+        return when {
+            load(note) != null || pending(note) != null -> Unsaved.InEditor
+            appender.hasUnsaved(note) -> Unsaved.ToAppend
+            else -> null
+        }
+    }
+
     /**
      * Deja [draft] de borrador y devuelve cómo quedó: con su versión nueva y,
      * si otra pantalla había escrito, también con lo suyo.

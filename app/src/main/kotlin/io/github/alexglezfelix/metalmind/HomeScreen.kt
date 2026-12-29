@@ -54,7 +54,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.alexglezfelix.metalmind.core.DailyNote
 import io.github.alexglezfelix.metalmind.core.HomeNotes
 import io.github.alexglezfelix.metalmind.core.HomeStack
+import io.github.alexglezfelix.metalmind.core.IndexedNote
 import io.github.alexglezfelix.metalmind.core.NewFile
+import io.github.alexglezfelix.metalmind.core.NoteRow
 import io.github.alexglezfelix.metalmind.core.NoteSource
 import io.github.alexglezfelix.metalmind.core.PinnedNotes
 import io.github.alexglezfelix.metalmind.core.Place
@@ -147,6 +149,24 @@ private fun VaultBrowser(
     val scope = rememberCoroutineScope()
     LeaveNotices(snackbar)
     RescueRecordings(tree)
+    // Una nota que hay que abrir ya para escribir en ella.
+    var startIn by rememberSaveable { mutableStateOf<String?>(null) }
+    var start by rememberSaveable { mutableStateOf<NoteStart?>(null) }
+    fun startNote(id: String, with: NoteStart) {
+        startIn = id
+        start = with
+        if ((stack.current as? Place.Note)?.id != id) stack = stack.show(id)
+    }
+    val trash = rememberTrashState(tree)
+    TrashDialogs(
+        trash,
+        tree,
+        vault,
+        snackbar,
+        onSent = { stack = stack.without(it) },
+        onOpen = ::startNote,
+        onSettings = { stack = stack.open(Place.Settings) },
+    )
 
     // Cada lista y cada nota recuerda por dónde iba mientras se pueda volver a ella.
     val scrolls = rememberSaveableStateHolder()
@@ -287,13 +307,6 @@ private fun VaultBrowser(
 
     // La nota del día: si está, se abre para editarla desde el final; si no, se
     // empieza en la captura, que la crea al guardar.
-    var startIn by rememberSaveable { mutableStateOf<String?>(null) }
-    var start by rememberSaveable { mutableStateOf<NoteStart?>(null) }
-    fun startNote(id: String, with: NoteStart) {
-        startIn = id
-        start = with
-        stack = stack.show(id)
-    }
     fun openToday() {
         val index = vault.index ?: return
         val drafts = CaptureDraft(context, CaptureDraft.Kind.Daily)
@@ -331,6 +344,7 @@ private fun VaultBrowser(
                 opened = (stack.current as? Place.Note)?.id,
                 onOpen = { stack = stack.show(it) },
                 onTogglePin = pins::toggle,
+                onTrash = { trash.ask(it.id, it.path) },
                 onMenu = { scope.launch { drawer.open() } },
                 // Solo si se llegó desde una nota: a las demás listas se va por el panel.
                 onBack = if (listStack.places.size > 1) ::back else null,
@@ -364,6 +378,7 @@ private fun VaultBrowser(
                     start = null
                 },
                 onSettings = { stack = stack.open(Place.Settings) },
+                onTrash = { trash.ask(it.id, it.path) },
                 onBack = ::back,
                 // Por su alias lleva al tag, con el nombre del tag.
                 onTag = { stack = stack.open(Place.Notes(NoteSource.Tagged(vault.index?.knownTag(it) ?: it))) },
@@ -485,6 +500,7 @@ private fun NoteListPane(
     opened: String?,
     onOpen: (String) -> Unit,
     onTogglePin: (String) -> Unit,
+    onTrash: (NoteRow) -> Unit,
     onMenu: () -> Unit,
     onBack: (() -> Unit)?,
     onSearch: () -> Unit,
@@ -540,6 +556,7 @@ private fun NoteListPane(
                 opened = opened,
                 onOpen = onOpen,
                 onTogglePin = onTogglePin,
+                onTrash = onTrash,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
         }
@@ -555,6 +572,7 @@ private fun BrowsedNote(
     start: NoteStart?,
     onStarted: () -> Unit,
     onSettings: () -> Unit,
+    onTrash: (IndexedNote) -> Unit,
     onBack: () -> Unit,
     onTag: (String) -> Unit,
     onLink: (String) -> Unit,
@@ -583,6 +601,7 @@ private fun BrowsedNote(
             }
         },
         onSettings = onSettings,
+        onTrash = onTrash,
         start = start,
         onStarted = onStarted,
         modifier = modifier,

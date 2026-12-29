@@ -2,8 +2,11 @@ package io.github.alexglezfelix.metalmind
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.system.Os
+import android.system.OsConstants
 import android.webkit.MimeTypeMap
 import io.github.alexglezfelix.metalmind.core.ChosenFolder
 import io.github.alexglezfelix.metalmind.core.NoteFolder
@@ -20,7 +23,7 @@ class SafNoteFolder(
     private val tree: Uri,
     private val folderId: String = DocumentsContract.getTreeDocumentId(tree),
 ) : NoteFolder, ChosenFolder {
-    private val folder = DocumentsContract.buildDocumentUriUsingTree(tree, folderId)
+    internal val folder: Uri = DocumentsContract.buildDocumentUriUsingTree(tree, folderId)
 
     /** Una carpeta dentro de esta (`plantillas`, `meta/tags`); crea las que falten. */
     fun subfolder(path: String): SafNoteFolder =
@@ -58,7 +61,22 @@ class SafNoteFolder(
         }
     }
 
-    override fun create(name: String, content: String): Boolean {
+    override fun create(name: String, content: String): Boolean = create(name) { uri ->
+        val out = resolver.openOutputStream(uri, "wt") ?: throw IOException("no se pudo abrir $name")
+        out.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+    }
+
+    /** Lo mismo, y baja a disco lo escrito: para una copia tras la que se borra el original. */
+    fun createSynced(name: String, bytes: ByteArray): Boolean = create(name) { uri ->
+        val file = resolver.openFileDescriptor(uri, "wt") ?: throw IOException("no se pudo abrir $name")
+        ParcelFileDescriptor.AutoCloseOutputStream(file).use {
+            it.write(bytes)
+            // Un proveedor remoto puede dar un tubo, que no se puede bajar a disco.
+            if (OsConstants.S_ISREG(Os.fstat(it.fd).st_mode)) Os.fsync(it.fd)
+        }
+    }
+
+    private inline fun create(name: String, write: (Uri) -> Unit): Boolean {
         val uri = DocumentsContract.createDocument(resolver, folder, MIME_TYPE, name)
             ?: throw IOException("no se pudo crear $name")
         val created = displayName(uri)
@@ -72,9 +90,8 @@ class SafNoteFolder(
             return false
         }
         try {
-            val out = resolver.openOutputStream(uri, "wt") ?: throw IOException("no se pudo abrir $name")
-            out.use { it.write(content.toByteArray(Charsets.UTF_8)) }
-        } catch (e: IOException) {
+            write(uri)
+        } catch (e: Exception) {
             // Nada a medias: sin contenido, el archivo vacío tampoco se queda.
             runCatching { DocumentsContract.deleteDocument(resolver, uri) }
             throw e
@@ -82,7 +99,7 @@ class SafNoteFolder(
         return true
     }
 
-    private fun displayName(uri: Uri): String? =
+    internal fun displayName(uri: Uri): String? =
         resolver.query(uri, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
         }

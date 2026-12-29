@@ -54,6 +54,7 @@ class SearchActivity : ComponentActivity() {
 private fun SearchScreen(tree: Uri, onClose: () -> Unit) {
     val state = rememberSearchState(tree)
     val pins = rememberPins(tree)
+    val trash = rememberSearchTrash(state, tree)
     BackHandler(enabled = state.opened.isNotEmpty()) { state.back() }
 
     val layout = rememberPaneLayout()
@@ -84,14 +85,22 @@ private fun SearchScreen(tree: Uri, onClose: () -> Unit) {
                 twoPanes = true,
                 navigationIcon = close,
                 autoFocus = true,
+                onTrash = { trash.ask(it.id, it.path) },
                 modifier = Modifier.width(layout.listWidth),
             )
             VerticalDivider()
             Box(Modifier.weight(1f)) {
-                if (state.openNote != null) OpenNote(state, tree, pins) else NoNoteOpen()
+                if (state.openNote != null) OpenNote(state, tree, pins, trash) else NoNoteOpen()
             }
         }
-        state.openNote != null -> OpenNote(state, tree, pins, root)
-        else -> SearchPane(state, twoPanes = false, navigationIcon = close, autoFocus = true, modifier = root)
+        state.openNote != null -> OpenNote(state, tree, pins, trash, root)
+        else -> SearchPane(
+            state,
+            twoPanes = false,
+            navigationIcon = close,
+            autoFocus = true,
+            onTrash = { trash.ask(it.id, it.path) },
+            modifier = root,
+        )
     }
 }

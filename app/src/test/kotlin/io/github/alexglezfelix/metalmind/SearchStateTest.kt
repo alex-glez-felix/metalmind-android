@@ -54,6 +54,19 @@ class SearchStateTest {
     }
 
     @Test
+    fun `una nota que ya no está sale de los resultados, de la marca y del camino de atrás`() {
+        val state = state("a", "b")
+        state.show("a", mark = true)
+        state.open("b")
+        state.open("a")
+        state.forget("a")
+        assertEquals(listOf("b"), state.opened)
+        assertEquals(listOf("b"), state.hits.map { it.id })
+        assertNull(state.selected)
+        assertEquals("b", state.submitTarget())
+    }
+
+    @Test
     fun `atrás vuelve de nota en nota y avisa cuando no queda ninguna`() {
         val state = state("a")
         state.show("a", mark = true)

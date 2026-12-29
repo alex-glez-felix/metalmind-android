@@ -5,6 +5,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class HomeStackTest {
+    @Test
+    fun `una nota que ya no está sale de todo el camino`() {
+        val list = NoteSource.InFolder("a")
+        val stack = HomeStack().goTo(list).show("1").open(Place.Note("2")).open(Place.Note("1"))
+        assertEquals(HomeStack().goTo(list).open(Place.Note("2")), stack.without("1"))
+        assertEquals(stack, stack.without("3"))
+    }
+
     private val folder = Place.Notes(NoteSource.InFolder("proyectos"))
     private val tag = Place.Notes(NoteSource.Tagged("rust"))
 

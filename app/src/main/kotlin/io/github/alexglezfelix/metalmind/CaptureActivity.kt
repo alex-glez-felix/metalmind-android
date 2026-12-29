@@ -719,6 +719,7 @@ private fun CaptureScreen(
 
     // Dos paneles: la búsqueda a la izquierda; a la derecha la nota abierta
     // o, si no hay ninguna, la captura.
+    val trash = rememberSearchTrash(search, current)
     BackHandler(enabled = search.opened.isNotEmpty()) { search.back() }
     Row(
         modifier = Modifier
@@ -750,6 +751,7 @@ private fun CaptureScreen(
                 )
             },
             autoFocus = false,
+            onTrash = { trash.ask(it.id, it.path) },
             modifier = Modifier.width(layout.listWidth),
         )
         VerticalDivider()
@@ -760,7 +762,7 @@ private fun CaptureScreen(
         Box(Modifier.weight(1f).focusRequester(noteFocus).focusable()) {
             val open = search.openNote
             if (open != null) {
-                OpenNote(search, current, pins)
+                OpenNote(search, current, pins, trash)
                 LaunchedEffect(open) { if (!search.fieldFocused) noteFocus.requestFocus() }
             } else {
                 CapturePane(

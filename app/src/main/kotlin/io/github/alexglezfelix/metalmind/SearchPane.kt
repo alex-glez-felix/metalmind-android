@@ -2,7 +2,8 @@ package io.github.alexglezfelix.metalmind
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -23,6 +25,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -104,6 +107,9 @@ class SearchState(
         private set
     val openNote: String? get() = opened.lastOrNull()
 
+    /** Una nota que hay que abrir ya para escribir en ella, y dónde. */
+    var start by mutableStateOf<Pair<String, NoteStart>?>(null)
+
     val fieldFocus = FocusRequester()
 
     /** Si el foco está en el campo de búsqueda (ahí las flechas recorren la lista). */
@@ -154,6 +160,13 @@ class SearchState(
         return true
     }
 
+    /** La nota [id] ya no está: atrás tampoco vuelve a ella. */
+    fun forget(id: String) {
+        opened = opened.filterNot { it == id }
+        hits = hits.filterNot { it.id == id }
+        if (selected == id) selected = null
+    }
+
     fun closeNotes() {
         opened = emptyList()
     }
@@ -196,6 +209,7 @@ fun SearchPane(
     twoPanes: Boolean,
     navigationIcon: @Composable () -> Unit,
     autoFocus: Boolean,
+    onTrash: (SearchHit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -232,6 +246,8 @@ fun SearchPane(
                 },
             )
         },
+        // Con una nota abierta, el aviso sale en ella.
+        snackbarHost = { if (state.openNote == null) SnackbarHost(state.snackbar) },
         bottomBar = {
             if (tagQuery != null && suggestions.isNotEmpty()) {
                 TagSuggestions(suggestions) { picked ->
@@ -281,7 +297,7 @@ fun SearchPane(
                 }
             }
             items(state.hits, key = { it.id }) { hit ->
-                SearchResult(hit, marked = hit.id == state.selected, onClick = { open(hit.id) })
+                SearchResult(hit, marked = hit.id == state.selected, onClick = { open(hit.id) }, onTrash = { onTrash(hit) })
                 HorizontalDivider()
             }
         }
@@ -290,7 +306,7 @@ fun SearchPane(
 
 /** La nota abierta, con sus `#tag` y `[[links]]` llevando a la búsqueda. */
 @Composable
-fun OpenNote(state: SearchState, tree: Uri, pins: PinnedNotes, modifier: Modifier = Modifier) {
+fun OpenNote(state: SearchState, tree: Uri, pins: PinnedNotes, trash: TrashState, modifier: Modifier = Modifier) {
     val id = state.openNote ?: return
     val note = state.index?.note(id)
     val scope = rememberCoroutineScope()
@@ -320,9 +336,32 @@ fun OpenNote(state: SearchState, tree: Uri, pins: PinnedNotes, modifier: Modifie
             snackbar = state.snackbar,
             actions = { if (note != null) PinButton(pins, note.path) },
             onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java)) },
+            onTrash = { trash.ask(it.id, it.path) },
             modifier = modifier,
+            start = state.start?.takeIf { it.first == id }?.second,
+            onStarted = { state.start = null },
         )
     }
+}
+
+/** La papelera en una pantalla con la búsqueda: para sus resultados y la nota abierta. */
+@Composable
+fun rememberSearchTrash(state: SearchState, tree: Uri): TrashState {
+    val context = LocalContext.current
+    val trash = rememberTrashState(tree)
+    TrashDialogs(
+        trash,
+        tree,
+        state.vault,
+        state.snackbar,
+        onSent = state::forget,
+        onOpen = { id, start ->
+            state.start = id to start
+            if (id != state.openNote) state.show(id, mark = false)
+        },
+        onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java)) },
+    )
+    return trash
 }
 
 /** El panel derecho de la búsqueda cuando todavía no se abrió ninguna nota. */
@@ -394,25 +433,39 @@ private fun SearchField(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SearchResult(hit: SearchHit, marked: Boolean, onClick: () -> Unit) {
+private fun SearchResult(hit: SearchHit, marked: Boolean, onClick: () -> Unit, onTrash: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
     val highlight = SpanStyle(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
     val folder = hit.path.substringBeforeLast('/', "")
-    ListItem(
-        overlineContent = if (folder.isNotEmpty()) ({ Text(folder, maxLines = 1, overflow = TextOverflow.Ellipsis) }) else null,
-        headlineContent = { Text(highlighted(hit.title, hit.titleHighlights, highlight), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = if (hit.snippet.isNotEmpty()) {
-            { Text(highlighted(hit.snippet, hit.highlights, highlight), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        } else {
-            null
-        },
-        colors = if (marked) {
-            ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-        } else {
-            ListItemDefaults.colors()
-        },
-        modifier = Modifier.clickable(onClick = onClick),
-    )
+    Box {
+        ListItem(
+            overlineContent = if (folder.isNotEmpty()) ({ Text(folder, maxLines = 1, overflow = TextOverflow.Ellipsis) }) else null,
+            headlineContent = { Text(highlighted(hit.title, hit.titleHighlights, highlight), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            supportingContent = if (hit.snippet.isNotEmpty()) {
+                { Text(highlighted(hit.snippet, hit.highlights, highlight), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            } else {
+                null
+            },
+            colors = if (marked) {
+                ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+            } else {
+                ListItemDefaults.colors()
+            },
+            modifier = Modifier.combinedClickable(
+                onClick = onClick,
+                onLongClickLabel = stringResource(R.string.note_options),
+                onLongClick = { menu = true },
+            ),
+        )
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            TrashMenuItem {
+                menu = false
+                onTrash()
+            }
+        }
+    }
 }
 
 private fun highlighted(text: String, ranges: List<IntRange>, style: SpanStyle): AnnotatedString =
