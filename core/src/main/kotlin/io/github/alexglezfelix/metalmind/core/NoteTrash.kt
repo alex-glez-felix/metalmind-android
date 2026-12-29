@@ -99,7 +99,12 @@ class NoteTrash(private val files: TrashFiles) {
         files.ensureFolder(FOLDER)
         val name = freeName(nameOf(path))
         val inside = if (name == nameOf(path)) FOLDER else files.newFolder(FOLDER, PASSING)
-        val moved = move(path, inside)
+        val moved = try {
+            move(path, inside)
+        } catch (e: IOException) {
+            tidy(inside)
+            throw e
+        }
         if (moved == null) {
             tidy(inside)
             return copyOut(path, note)
@@ -127,9 +132,12 @@ class NoteTrash(private val files: TrashFiles) {
             if (files.names(folder).any { same(it, name) }) return RestoreResult.Occupied(note)
             if (nameOf(at) != name) {
                 val passing = files.newFolder(FOLDER, PASSING)
-                val moved = move(at, passing)
-                if (moved == null) tidy(passing) else at = moved
-                if (moved != null) at = rename(at, name) ?: at
+                try {
+                    move(at, passing)?.let { at = it }
+                } finally {
+                    if (folderOf(at) != passing) tidy(passing)
+                }
+                if (folderOf(at) == passing) at = rename(at, name) ?: at
             }
             if (nameOf(at) == name) {
                 move(at, folder)?.let {
@@ -213,17 +221,20 @@ class NoteTrash(private val files: TrashFiles) {
         return done
     }
 
-    /** Dónde quedó tras moverla a [folder], o `null` si sigue donde estaba. */
+    /**
+     * Dónde quedó tras moverla a [folder], o `null` si aquí no se puede mover. Si se
+     * puede y falla, no se intenta copiando: borrar el original es menos seguro.
+     */
     private fun move(path: String, folder: String): String? = try {
         files.move(path, folder)
-    } catch (_: IOException) {
-        arrived(path, join(folder, nameOf(path)))
+    } catch (e: IOException) {
+        arrived(path, join(folder, nameOf(path))) ?: throw e
     }
 
     private fun rename(path: String, name: String): String? = try {
         files.rename(path, name)
-    } catch (_: IOException) {
-        arrived(path, join(folderOf(path), name))
+    } catch (e: IOException) {
+        arrived(path, join(folderOf(path), name)) ?: throw e
     }
 
     /** Pudo fallar después de hacerlo: si ya está en [to], ahí quedó. */

@@ -219,6 +219,19 @@ class NoteTrashTest {
     }
 
     @Test
+    fun `si se puede mover pero falla, no lo intenta copiando y borrando`() {
+        for (busy in listOf(true, false)) {
+            val vault = if (busy) Vault("a.md" to "x", ".trash/a.md" to "vieja") else Vault("a.md" to "x")
+            val before = vault.files.mapValues { String(it.value) }
+            vault.step = { if (it.startsWith("antes de mover")) throw IOException("falla") }
+            assertFailsWith<IOException> { vault.send("a.md") }
+            assertEquals(before, vault.files.mapValues { String(it.value) })
+            assertEquals(setOf(".trash"), vault.folders.toSet())
+            assertTrue(vault.log.none { it.startsWith("crear") || it.startsWith("borrar") })
+        }
+    }
+
+    @Test
     fun `si no se puede renombrar, se queda en la carpeta de paso y también vuelve`() {
         val vault = Vault(".trash/a.md" to "vieja", "a.md" to "nueva", renames = false)
         val note = vault.sent("a.md")
@@ -315,6 +328,8 @@ class NoteTrashTest {
                     // Un solo fallo siempre se puede aclarar: si no se mandó, ahí sigue.
                     assertTrue(threw, "$where: $result")
                     assertEquals(MINE, vault.text("sub/a.md"), where)
+                    // Ni una copia de más: quitarla o la carpeta de paso no pudo fallar también.
+                    assertEquals(1, vault.files.values.count { String(it) == MINE }, where)
                 }
             }
             var note = TrashedNote("", "")

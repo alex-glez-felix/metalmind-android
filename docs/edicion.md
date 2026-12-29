@@ -130,7 +130,7 @@ Aprobada por Alex el 29-dic-2026. *Mandar a la papelera* mueve la nota a `.trash
 2. Se mueve con `moveDocument`, que en el almacenamiento del teléfono es un rename: antes está en su sitio y después en la papelera, sin nada en medio.
 3. Se comprueba lo que llegó. Si cambió justo antes de moverla, vuelve a su sitio.
 4. `moveDocument` no deja elegir el nombre. Si está ocupado, la nota pasa primero a una carpeta nueva dentro de `.trash/` (`moviendo/`), ahí se renombra y de ahí sale. *Deshacer* hace lo mismo al revés, así que en su sitio tampoco se ve a medias.
-5. Si el proveedor no sabe mover: copiar, bajar la copia a disco, leerla, comprobar que el original siga igual y solo entonces borrarlo.
+5. Si mover falla, no se manda. Solo si el proveedor dice que no sabe mover: copiar, bajar la copia a disco, leerla, comprobar que el original siga igual y solo entonces borrarlo.
 
 | Si… | Queda |
 | --- | --- |
